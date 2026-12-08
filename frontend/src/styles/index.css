@@ -1,0 +1,201 @@
+@import "tailwindcss";
+
+/* =========================================================================
+   Тайный Музыкант — Design System (White, Festive Red & Fresh Light Green)
+   Automatically follows Telegram Light / Dark colorScheme
+   ========================================================================= */
+
+.tma-light {
+  --tma-bg: #F4F7F9;
+  --tma-surface: #FFFFFF;
+  --tma-surface-2: #EEF3F5;
+  --tma-header: rgba(255, 255, 255, 0.90);
+  --tma-dock: rgba(255, 255, 255, 0.92);
+  --tma-border: rgba(16, 28, 24, 0.08);
+  --tma-border-strong: rgba(16, 28, 24, 0.14);
+  --tma-text: #121C1A;
+  --tma-text-muted: #5E6F6B;
+  --tma-primary: #D92D3A;
+  --tma-primary-soft: rgba(217, 45, 58, 0.09);
+  --tma-primary-fg: #FFFFFF;
+  --tma-green: #1F9D63;
+  --tma-green-soft: rgba(31, 157, 99, 0.11);
+  --tma-green-border: rgba(31, 157, 99, 0.28);
+  --tma-ruby: #D92D3A;
+  --tma-ruby-soft: rgba(217, 45, 58, 0.08);
+  --tma-ruby-border: rgba(217, 45, 58, 0.24);
+  --tma-success: #1B935C;
+  --tma-success-soft: rgba(27, 147, 92, 0.11);
+  --tma-chat-out: #1F9D63;
+  --tma-chat-out-fg: #FFFFFF;
+  --tma-chat-in: #FFFFFF;
+  --tma-chat-in-fg: #121C1A;
+  --tma-shadow: 0 4px 18px rgba(15, 28, 24, 0.05);
+  --tma-shadow-lg: 0 12px 30px rgba(15, 28, 24, 0.09);
+  --tma-hero-fade: linear-gradient(180deg, rgba(244, 247, 249, 0) 0%, rgba(244, 247, 249, 0.88) 76%, #F4F7F9 100%);
+  --tma-pill-bg: rgba(255, 255, 255, 0.88);
+  --tma-pill-text: #121C1A;
+  --tma-pill-border: rgba(16, 28, 24, 0.08);
+}
+
+.tma-dark {
+  --tma-bg: #0E1316;
+  --tma-surface: #161E22;
+  --tma-surface-2: #1E282E;
+  --tma-header: rgba(18, 25, 29, 0.90);
+  --tma-dock: rgba(22, 30, 34, 0.92);
+  --tma-border: rgba(255, 255, 255, 0.08);
+  --tma-border-strong: rgba(255, 255, 255, 0.15);
+  --tma-text: #F4F8F7;
+  --tma-text-muted: #93A5A1;
+  --tma-primary: #F04854;
+  --tma-primary-soft: rgba(240, 72, 84, 0.16);
+  --tma-primary-fg: #FFFFFF;
+  --tma-green: #35C982;
+  --tma-green-soft: rgba(53, 201, 130, 0.15);
+  --tma-green-border: rgba(53, 201, 130, 0.30);
+  --tma-ruby: #FF636E;
+  --tma-ruby-soft: rgba(255, 99, 110, 0.15);
+  --tma-ruby-border: rgba(255, 99, 110, 0.30);
+  --tma-success: #3DD68C;
+  --tma-success-soft: rgba(61, 214, 140, 0.15);
+  --tma-chat-out: #1B8755;
+  --tma-chat-out-fg: #FFFFFF;
+  --tma-chat-in: #1E282E;
+  --tma-chat-in-fg: #F4F8F7;
+  --tma-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  --tma-shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.42);
+  --tma-hero-fade: linear-gradient(180deg, rgba(14, 19, 22, 0) 0%, rgba(14, 19, 22, 0.88) 76%, #0E1316 100%);
+  --tma-pill-bg: rgba(14, 19, 22, 0.72);
+  --tma-pill-text: #FFFFFF;
+  --tma-pill-border: rgba(255, 255, 255, 0.16);
+}
+
+html, body, #root {
+  height: 100%;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.tma-shell {
+  background-color: var(--tma-bg);
+  color: var(--tma-text);
+  letter-spacing: -0.01em;
+}
+
+.tma-card {
+  background-color: var(--tma-surface);
+  border: 1px solid var(--tma-border);
+  box-shadow: var(--tma-shadow);
+}
+
+.tma-grouped-list {
+  background-color: var(--tma-surface);
+  border: 1px solid var(--tma-border);
+  box-shadow: var(--tma-shadow);
+  border-radius: 20px;
+  overflow: hidden;
+}
+
+.tma-grouped-row + .tma-grouped-row {
+  border-top: 1px solid var(--tma-border);
+}
+
+.tma-btn-primary {
+  background: linear-gradient(135deg, #D92D3A 0%, #EE424F 100%);
+  color: #FFFFFF;
+  box-shadow: 0 6px 18px rgba(217, 45, 58, 0.26);
+  transition: transform 0.14s ease, filter 0.15s ease, opacity 0.15s ease;
+}
+.tma-dark .tma-btn-primary {
+  background: linear-gradient(135deg, #E23B48 0%, #F45360 100%);
+  box-shadow: 0 6px 20px rgba(240, 72, 84, 0.28);
+}
+.tma-btn-primary:hover { filter: brightness(1.04); }
+.tma-btn-primary:active { transform: scale(0.985); }
+.tma-btn-primary:disabled { opacity: 0.55; transform: none; }
+
+.tma-btn-green {
+  background: linear-gradient(135deg, #1E9D63 0%, #2CB978 100%);
+  color: #FFFFFF;
+  box-shadow: 0 6px 18px rgba(30, 157, 99, 0.24);
+  transition: transform 0.14s ease, filter 0.15s ease, opacity 0.15s ease;
+}
+.tma-btn-green:hover { filter: brightness(1.04); }
+.tma-btn-green:active { transform: scale(0.985); }
+.tma-btn-green:disabled { opacity: 0.55; transform: none; }
+
+.tma-btn-secondary {
+  background-color: var(--tma-surface);
+  color: var(--tma-text);
+  border: 1px solid var(--tma-border-strong);
+  transition: background-color 0.15s ease, transform 0.12s ease;
+}
+.tma-btn-secondary:active { transform: scale(0.985); }
+
+.tma-input {
+  background-color: var(--tma-surface-2);
+  border: 1px solid var(--tma-border);
+  color: var(--tma-text);
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.tma-input:focus {
+  outline: none;
+  border-color: var(--tma-green);
+  background-color: var(--tma-surface);
+}
+
+.glass-dark {
+  background: rgba(15, 24, 22, 0.68);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.glass-pill {
+  background: var(--tma-pill-bg);
+  color: var(--tma-pill-text);
+  border: 1px solid var(--tma-pill-border);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+.ios-switch {
+  width: 44px;
+  height: 26px;
+  border-radius: 999px;
+  padding: 2px;
+  transition: background-color 0.2s ease;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.ios-switch-knob {
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  box-shadow: 0 2px 5px rgba(0, 0, 0, 0.2);
+  transition: transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.no-scrollbar::-webkit-scrollbar { display: none; }
+.no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+@keyframes fadeSlideUp {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.animate-view { animation: fadeSlideUp 0.22s cubic-bezier(0.16, 1, 0.3, 1); }
+
+@keyframes popIn {
+  0% { opacity: 0; transform: scale(0.93); }
+  100% { opacity: 1; transform: scale(1); }
+}
+.animate-pop { animation: popIn 0.24s cubic-bezier(0.16, 1, 0.3, 1); }
+
+.spoiler-blur {
+  filter: blur(6px);
+  user-select: none;
+  transition: filter 0.22s ease;
+}

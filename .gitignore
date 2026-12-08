@@ -1,0 +1,25 @@
+# Environment
+.env
+.env.local
+.env.*.local
+
+# Data & local uploads
+data/
+*.log
+
+# Backend (Go)
+backend/bin/
+backend/tmp/
+backend/*.exe
+
+# Frontend (Node / Vite)
+frontend/node_modules/
+frontend/dist/
+frontend/.vite/
+*.tsbuildinfo
+
+# IDE & OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
