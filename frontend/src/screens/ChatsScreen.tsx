@@ -121,7 +121,7 @@ export function ChatsScreen({
   };
 
   return (
-    <div className="flex flex-col h-[calc(100dvh-118px)] max-w-md mx-auto animate-view">
+    <div className="w-full flex flex-col h-[calc(100dvh-110px-max(8px,env(safe-area-inset-bottom)))] animate-view">
       {/* Top Switcher & Context Banner */}
       <div className="px-4 pt-3 pb-2 space-y-2 shrink-0">
         <div
@@ -335,7 +335,7 @@ export function ChatsScreen({
                 handleSend();
               }
             }}
-            className="tma-input flex-1 rounded-2xl px-3.5 py-2.5 text-sm"
+            className="tma-input flex-1 min-w-0 rounded-2xl px-3.5 py-2.5 text-sm"
             placeholder={uploading ? 'Сжимаем фото в AVIF...' : 'Анонимное сообщение...'}
           />
 

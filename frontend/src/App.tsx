@@ -234,7 +234,7 @@ export function App() {
       ) : null}
 
       {/* Main Content Container */}
-      <div className="max-w-md mx-auto min-h-dvh flex flex-col">
+      <div className="w-full max-w-md mx-auto min-h-dvh flex flex-col">
         {loading ? (
           <div className="flex-1 flex flex-col items-center justify-center p-8 gap-3">
             <div
