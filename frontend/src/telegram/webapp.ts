@@ -9,6 +9,8 @@ interface TelegramWebApp {
   openTelegramLink?: (url: string) => void;
   onEvent?: (event: string, cb: () => void) => void;
   offEvent?: (event: string, cb: () => void) => void;
+  disableVerticalSwipes?: () => void;
+  enableVerticalSwipes?: () => void;
   HapticFeedback?: {
     impactOccurred: (style: 'light' | 'medium' | 'heavy') => void;
     notificationOccurred: (type: 'error' | 'success' | 'warning') => void;
@@ -100,5 +102,16 @@ export function openTelegramUser(username: string) {
     tg.openTelegramLink(url);
   } else {
     window.open(url, '_blank', 'noopener,noreferrer');
+  }
+}
+
+export function setVerticalSwipesEnabled(enabled: boolean) {
+  const tg = getTelegramWebApp();
+  if (!tg) return;
+  try {
+    if (enabled) tg.enableVerticalSwipes?.();
+    else tg.disableVerticalSwipes?.();
+  } catch {
+    // Ignore on unsupported Telegram versions
   }
 }

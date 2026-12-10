@@ -110,22 +110,27 @@ export function ActiveHomeScreen({
       onToast('Выбери службу доставки');
       return;
     }
+    const isInitialDispatch = outgoing?.gift_status === 'preparing';
+    const nextCode = isInitialDispatch ? '' : code.trim();
+    const nextPhotoKey = isInitialDispatch ? '' : photoKey;
+    const nextPhotoSize = isInitialDispatch ? 0 : photoSize;
+
     setSaving(true);
     try {
       await api.updateDelivery({
         service: finalService,
-        code: code.trim(),
+        code: nextCode,
         comment: comment.trim(),
-        photo_key: photoKey,
-        photo_size: photoSize,
+        photo_key: nextPhotoKey,
+        photo_size: nextPhotoSize,
         reveal_message: revealMessage.trim(),
       });
       haptic('success');
-      const hasPickup = Boolean(code.trim() || photoKey);
+      const hasPickup = Boolean(nextCode || nextPhotoKey);
       onToast(
         hasPickup
-          ? 'Код и штрихкод сохранены! Получатель получил уведомление в ТГ 📲'
-          : 'Отмечено: подарок в пути! Код ПВЗ можно добавить позже 🚚',
+          ? 'Данные для получения отправлены! Получатель получил пуш в ТГ 📲'
+          : 'Отмечено: подарок в пути! Код ПВЗ добавишь, когда посылка приедет 🚚',
       );
       setDispatchOpen(false);
       await onRefresh();
@@ -652,185 +657,269 @@ export function ActiveHomeScreen({
 
       {/* 2-Step Gift Dispatch Modal */}
       <ModalSheet open={dispatchOpen} onClose={() => setDispatchOpen(false)}>
-        <div className="space-y-3.5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-base font-bold">
-              {outgoing.gift_status === 'preparing' ? 'Отправка подарка' : 'Данные доставки и ПВЗ'}
-            </h3>
-            <button
-              onClick={() => setDispatchOpen(false)}
-              className="text-xs"
-              style={{ color: 'var(--tma-text-muted)' }}
-            >
-              Отмена
-            </button>
-          </div>
-
-          {/* Required: Service */}
-          <div>
-            <label className="block text-xs font-semibold mb-1.5">Служба доставки *</label>
-            <div className="grid grid-cols-3 gap-1.5">
-              {SERVICES.map((svc) => (
-                <button
-                  key={svc}
-                  type="button"
-                  onClick={() => setService(svc)}
-                  className="py-2 px-2 rounded-xl text-xs font-semibold truncate transition-colors"
-                  style={
-                    service === svc
-                      ? { backgroundColor: 'var(--tma-primary)', color: '#fff' }
-                      : { backgroundColor: 'var(--tma-surface-2)', color: 'var(--tma-text-muted)' }
-                  }
-                >
-                  {svc}
-                </button>
-              ))}
+        {outgoing.gift_status === 'preparing' ? (
+          /* STEP 1: Mark gift sent (in_transit) — compact form without QR/code */
+          <div className="space-y-3.5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold">Отправка подарка</h3>
+              <button
+                onClick={() => setDispatchOpen(false)}
+                className="text-xs"
+                style={{ color: 'var(--tma-text-muted)' }}
+              >
+                Отмена
+              </button>
             </div>
-            {service === 'Лично / другое' ? (
+
+            {/* Required: Service */}
+            <div>
+              <label className="block text-xs font-semibold mb-1.5">Служба доставки *</label>
+              <div className="grid grid-cols-3 gap-1.5">
+                {SERVICES.map((svc) => (
+                  <button
+                    key={svc}
+                    type="button"
+                    onClick={() => setService(svc)}
+                    className="py-2 px-2 rounded-xl text-xs font-semibold truncate transition-colors"
+                    style={
+                      service === svc
+                        ? { backgroundColor: 'var(--tma-primary)', color: '#fff' }
+                        : { backgroundColor: 'var(--tma-surface-2)', color: 'var(--tma-text-muted)' }
+                    }
+                  >
+                    {svc}
+                  </button>
+                ))}
+              </div>
+              {service === 'Лично / другое' ? (
+                <input
+                  type="text"
+                  value={customService}
+                  onChange={(e) => setCustomService(e.target.value)}
+                  className="tma-input w-full rounded-xl px-3 py-2 text-xs mt-2"
+                  placeholder="Уточни способ доставки (необязательно)"
+                />
+              ) : null}
+            </div>
+
+            {/* Optional: Comment */}
+            <div>
+              <label className="block text-xs font-semibold mb-1">
+                Комментарий (адрес ПВЗ, когда ждать)
+              </label>
               <input
                 type="text"
-                value={customService}
-                onChange={(e) => setCustomService(e.target.value)}
-                className="tma-input w-full rounded-xl px-3 py-2 text-xs mt-2"
-                placeholder="Уточни способ доставки (необязательно)"
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                className="tma-input w-full rounded-xl px-3 py-2.5 text-sm"
+                placeholder="Например: приедет 20 дек на Ozon Маросейка"
               />
-            ) : null}
-          </div>
+            </div>
 
-          {/* Optional: Comment */}
-          <div>
-            <label className="block text-xs font-semibold mb-1">
-              Комментарий (адрес ПВЗ, когда ждать)
-            </label>
-            <input
-              type="text"
-              value={comment}
-              onChange={(e) => setComment(e.target.value)}
-              className="tma-input w-full rounded-xl px-3 py-2.5 text-sm"
-              placeholder="Например: приедет 20 дек на Ozon Маросейка"
-            />
-          </div>
+            {/* Optional: Christmas Reveal Message */}
+            <div>
+              <label className="block text-xs font-semibold mb-1">
+                Поздравление к Рождеству (открытка при раскрытии)
+              </label>
+              <textarea
+                rows={2}
+                value={revealMessage}
+                onChange={(e) => setRevealMessage(e.target.value)}
+                className="tma-input w-full rounded-xl px-3 py-2 text-xs"
+                placeholder="Тёплое пожелание, которое откроется в конверте 🎄"
+              />
+            </div>
 
-          {/* Info box explaining optional 2-step pickup */}
-          <div
-            className="rounded-2xl p-3 text-xs leading-relaxed"
-            style={{
-              backgroundColor: 'var(--tma-green-soft)',
-              border: '1px solid var(--tma-green-border)',
-            }}
-          >
-            <span className="font-semibold" style={{ color: 'var(--tma-green)' }}>
-              Код получения и штрихкод необязательны сейчас.
-            </span>{' '}
-            Можно сначала отметить, что подарок в пути, а код/скриншот добавить позже, когда посылка приедет на ПВЗ.
-          </div>
-
-          {/* Optional: Pickup code */}
-          <div>
-            <label className="block text-xs font-semibold mb-1">
-              Код получения / трек-номер (по желанию)
-            </label>
-            <input
-              type="text"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              className="tma-input w-full rounded-xl px-3 py-2.5 text-sm font-mono"
-              placeholder="Например: 482-910 или QR-код"
-            />
-          </div>
-
-          {/* Optional: Barcode screenshot -> AVIF */}
-          <div>
-            <label className="block text-xs font-semibold mb-1.5">
-              Скриншот штрихкода ПВЗ (по желанию)
-            </label>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) handleUploadBarcode(file);
+            <div
+              className="rounded-2xl px-3 py-2.5 text-xs leading-snug"
+              style={{
+                backgroundColor: 'var(--tma-green-soft)',
+                border: '1px solid var(--tma-green-border)',
+                color: 'var(--tma-text-muted)',
               }}
-            />
-            {photoKey ? (
-              <div
-                className="rounded-2xl p-2.5 flex items-center gap-3"
-                style={{
-                  backgroundColor: 'var(--tma-surface-2)',
-                  border: '1px solid var(--tma-border)',
-                }}
+            >
+              Код получения и QR/штрихкод добавишь позже — когда посылка приедет на ПВЗ.
+            </div>
+
+            <button
+              disabled={saving}
+              onClick={handleSaveDelivery}
+              className="tma-btn-primary w-full py-3.5 rounded-2xl text-sm font-semibold"
+            >
+              {saving ? 'Сохраняем...' : 'Отметить: подарок в пути 🚚'}
+            </button>
+          </div>
+        ) : (
+          /* STEP 2: Gift already sent — add/edit pickup code & QR/barcode screenshot */
+          <div className="space-y-3.5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-base font-bold">
+                {outgoing.gift_status === 'in_transit'
+                  ? 'Данные для получения'
+                  : 'Данные доставки и ПВЗ'}
+              </h3>
+              <button
+                onClick={() => setDispatchOpen(false)}
+                className="text-xs"
+                style={{ color: 'var(--tma-text-muted)' }}
               >
-                <img
-                  src={mediaUrl(photoKey)}
-                  alt="Штрихкод"
-                  className="w-14 h-14 rounded-xl object-cover bg-white shrink-0"
-                />
-                <div className="min-w-0 flex-1 text-xs">
-                  <div className="font-semibold">Скриншот загружен</div>
-                  <div style={{ color: 'var(--tma-green)' }}>
-                    AVIF{photoSize ? ` · ${formatKB(photoSize)}` : ''}
+                Отмена
+              </button>
+            </div>
+
+            {/* Pickup code */}
+            <div>
+              <label className="block text-xs font-semibold mb-1">
+                Код получения / трек-номер
+              </label>
+              <input
+                type="text"
+                value={code}
+                onChange={(e) => setCode(e.target.value)}
+                className="tma-input w-full rounded-xl px-3 py-2.5 text-sm font-mono"
+                placeholder="Например: 482-910"
+              />
+            </div>
+
+            {/* Barcode / QR screenshot -> AVIF */}
+            <div>
+              <label className="block text-xs font-semibold mb-1.5">
+                Скриншот QR-кода / штрихкода ПВЗ
+              </label>
+              <input
+                ref={fileRef}
+                type="file"
+                accept="image/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) handleUploadBarcode(file);
+                }}
+              />
+              {photoKey ? (
+                <div
+                  className="rounded-2xl p-2.5 flex items-center gap-3"
+                  style={{
+                    backgroundColor: 'var(--tma-surface-2)',
+                    border: '1px solid var(--tma-border)',
+                  }}
+                >
+                  <img
+                    src={mediaUrl(photoKey)}
+                    alt="Штрихкод"
+                    className="w-14 h-14 rounded-xl object-cover bg-white shrink-0"
+                  />
+                  <div className="min-w-0 flex-1 text-xs">
+                    <div className="font-semibold">Скриншот загружен</div>
+                    <div style={{ color: 'var(--tma-green)' }}>
+                      AVIF{photoSize ? ` · ${formatKB(photoSize)}` : ''}
+                    </div>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPhotoKey('');
+                      setPhotoSize(0);
+                    }}
+                    className="p-1.5 rounded-lg"
+                    style={{ color: 'var(--tma-text-muted)' }}
+                    aria-label="Удалить скриншот"
+                  >
+                    <X size={16} />
+                  </button>
                 </div>
+              ) : (
                 <button
                   type="button"
-                  onClick={() => {
-                    setPhotoKey('');
-                    setPhotoSize(0);
+                  disabled={uploading}
+                  onClick={() => fileRef.current?.click()}
+                  className="w-full py-3 rounded-2xl border border-dashed text-xs font-semibold flex items-center justify-center gap-2"
+                  style={{
+                    borderColor: 'var(--tma-border-strong)',
+                    color: 'var(--tma-text-muted)',
                   }}
-                  className="p-1.5 rounded-lg"
-                  style={{ color: 'var(--tma-text-muted)' }}
-                  aria-label="Удалить скриншот"
                 >
-                  <X size={16} />
+                  <ImagePlus size={16} />
+                  {uploading ? 'Сжимаем в AVIF...' : 'Прикрепить фото / QR-код'}
                 </button>
+              )}
+            </div>
+
+            {/* Comment */}
+            <div>
+              <label className="block text-xs font-semibold mb-1">
+                Комментарий (адрес ПВЗ, срок хранения)
+              </label>
+              <input
+                type="text"
+                value={comment}
+                onChange={(e) => setComment(e.target.value)}
+                className="tma-input w-full rounded-xl px-3 py-2.5 text-sm"
+                placeholder="Например: лежит до 25 дек на Ozon Маросейка"
+              />
+            </div>
+
+            {/* Service & Greeting */}
+            <div className="pt-2 border-t space-y-3" style={{ borderColor: 'var(--tma-border)' }}>
+              <div>
+                <label className="block text-xs font-semibold mb-1.5">Служба доставки *</label>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {SERVICES.map((svc) => (
+                    <button
+                      key={svc}
+                      type="button"
+                      onClick={() => setService(svc)}
+                      className="py-2 px-2 rounded-xl text-xs font-semibold truncate transition-colors"
+                      style={
+                        service === svc
+                          ? { backgroundColor: 'var(--tma-primary)', color: '#fff' }
+                          : { backgroundColor: 'var(--tma-surface-2)', color: 'var(--tma-text-muted)' }
+                      }
+                    >
+                      {svc}
+                    </button>
+                  ))}
+                </div>
+                {service === 'Лично / другое' ? (
+                  <input
+                    type="text"
+                    value={customService}
+                    onChange={(e) => setCustomService(e.target.value)}
+                    className="tma-input w-full rounded-xl px-3 py-2 text-xs mt-2"
+                    placeholder="Уточни способ доставки (необязательно)"
+                  />
+                ) : null}
               </div>
-            ) : (
-              <button
-                type="button"
-                disabled={uploading}
-                onClick={() => fileRef.current?.click()}
-                className="w-full py-3 rounded-2xl border border-dashed text-xs font-semibold flex items-center justify-center gap-2"
-                style={{
-                  borderColor: 'var(--tma-border-strong)',
-                  color: 'var(--tma-text-muted)',
-                }}
-              >
-                <ImagePlus size={16} />
-                {uploading ? 'Сжимаем в AVIF...' : 'Прикрепить фото / штрихкод'}
-              </button>
-            )}
-          </div>
 
-          {/* Optional: Christmas Reveal Message */}
-          <div>
-            <label className="block text-xs font-semibold mb-1">
-              Поздравление к Рождеству (увидит при раскрытии)
-            </label>
-            <textarea
-              rows={2}
-              value={revealMessage}
-              onChange={(e) => setRevealMessage(e.target.value)}
-              className="tma-input w-full rounded-xl px-3 py-2 text-xs"
-              placeholder="Тёплое пожелание, которое откроется в конверте 🎄"
-            />
-          </div>
+              <div>
+                <label className="block text-xs font-semibold mb-1">
+                  Поздравление к Рождеству (открытка при раскрытии)
+                </label>
+                <textarea
+                  rows={2}
+                  value={revealMessage}
+                  onChange={(e) => setRevealMessage(e.target.value)}
+                  className="tma-input w-full rounded-xl px-3 py-2 text-xs"
+                  placeholder="Тёплое пожелание, которое откроется в конверте 🎄"
+                />
+              </div>
+            </div>
 
-          <button
-            disabled={saving || uploading}
-            onClick={handleSaveDelivery}
-            className={`w-full py-3.5 rounded-2xl text-sm font-semibold ${
-              code.trim() || photoKey ? 'tma-btn-green' : 'tma-btn-primary'
-            }`}
-          >
-            {saving
-              ? 'Сохраняем...'
-              : code.trim() || photoKey
-                ? 'Сохранить и отправить код 📲'
-                : 'Отметить: подарок в пути 🚚'}
-          </button>
-        </div>
+            <button
+              disabled={saving || uploading}
+              onClick={handleSaveDelivery}
+              className={`w-full py-3.5 rounded-2xl text-sm font-semibold ${
+                code.trim() || photoKey ? 'tma-btn-green' : 'tma-btn-primary'
+              }`}
+            >
+              {saving
+                ? 'Сохраняем...'
+                : code.trim() || photoKey
+                  ? 'Отправить данные получателю 📲'
+                  : 'Сохранить изменения'}
+            </button>
+          </div>
+        )}
       </ModalSheet>
 
       {/* Incoming Barcode Viewer Modal */}

@@ -1,6 +1,7 @@
 import React from 'react';
 import { avatarColor, formatKB, initials } from '../utils/format';
 import { mediaUrl } from '../api/client';
+import { setVerticalSwipesEnabled } from '../telegram/webapp';
 
 export function Avatar({
   id,
@@ -94,25 +95,32 @@ export function ModalSheet({
   onClose: () => void;
   children: React.ReactNode;
 }) {
+  const scrollRef = React.useRef<HTMLDivElement | null>(null);
+
   React.useEffect(() => {
     if (!open) return;
-    const prev = document.body.style.overflow;
+    const prevBodyOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
+    setVerticalSwipesEnabled(false);
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = 0;
+    }
     return () => {
-      document.body.style.overflow = prev;
+      document.body.style.overflow = prevBodyOverflow;
+      setVerticalSwipesEnabled(true);
     };
   }, [open]);
 
   if (!open) return null;
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-end justify-center"
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-end justify-center overscroll-none"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className="w-full max-w-md rounded-t-[26px] max-h-[90vh] flex flex-col overflow-hidden animate-view"
+        className="w-full max-w-md rounded-t-[26px] max-h-[88dvh] flex flex-col overflow-hidden"
         style={{
           backgroundColor: 'var(--tma-surface)',
           color: 'var(--tma-text)',
@@ -123,7 +131,11 @@ export function ModalSheet({
           className="w-10 h-1 rounded-full mx-auto mt-2.5 mb-1 shrink-0 opacity-25"
           style={{ backgroundColor: 'var(--tma-text)' }}
         />
-        <div className="overflow-y-auto px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-2">
+        <div
+          ref={scrollRef}
+          className="flex-1 min-h-0 overflow-y-auto overscroll-contain touch-pan-y px-4 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-2"
+          style={{ WebkitOverflowScrolling: 'touch' }}
+        >
           {children}
         </div>
       </div>
