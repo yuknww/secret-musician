@@ -18,7 +18,7 @@ Telegram-бот и **Telegram Mini App** для рождественской и�
 
 ```text
 .
-├── backend/              # Go 1.24+ API, WebSocket, Telegram Bot (Long Polling), планировщик, AVIF/S3
+├── backend/              # Go 1.26+ API, WebSocket, Telegram Bot (Long Polling), планировщик, AVIF/S3
 │   ├── cmd/server/       # Точка входа
 │   ├── internal/
 │   │   ├── api/          # REST API, auth middleware, /ws, /api/media
@@ -47,7 +47,7 @@ Telegram-бот и **Telegram Mini App** для рождественской и�
 ## Локальная разработка
 
 ### Требования
-- Go 1.24+
+- Go 1.26+
 - Node.js 22+
 - Docker (для PostgreSQL)
 - Для конвертации фото в AVIF локально на Linux/Ubuntu:

@@ -1,7 +1,7 @@
 # Stage 1: Build static Go binary (CGO_ENABLED=0)
-FROM golang:1.24-bookworm AS builder
+FROM golang:1.26-bookworm AS builder
 WORKDIR /src
-ENV GOTOOLCHAIN=auto
+ENV GOTOOLCHAIN=local GOMAXPROCS=2
 
 COPY go.mod go.sum* ./
 RUN go mod download

@@ -23,6 +23,7 @@ type Config struct {
 	S3Endpoint       string
 	S3Region         string
 	S3Bucket         string
+	S3KeyPrefix      string
 	S3AccessKey      string
 	S3SecretKey      string
 	S3ForcePathStyle bool
@@ -45,6 +46,7 @@ func Load() (*Config, error) {
 		S3Endpoint:       strings.TrimRight(strings.TrimSpace(os.Getenv("S3_ENDPOINT")), "/"),
 		S3Region:         getEnv("S3_REGION", "ru-1"),
 		S3Bucket:         strings.TrimSpace(os.Getenv("S3_BUCKET")),
+		S3KeyPrefix:      strings.Trim(strings.TrimSpace(os.Getenv("S3_KEY_PREFIX")), "/"),
 		S3AccessKey:      strings.TrimSpace(os.Getenv("S3_ACCESS_KEY")),
 		S3SecretKey:      strings.TrimSpace(os.Getenv("S3_SECRET_KEY")),
 		S3ForcePathStyle: parseBool(os.Getenv("S3_FORCE_PATH_STYLE"), true),

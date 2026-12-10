@@ -163,10 +163,12 @@ func ConvertToAVIF(ctx context.Context, input []byte, quality int) ([]byte, erro
 // =============================================================================
 
 type S3Store struct {
-	client *s3.Client
-	bucket string
+	client    *s3.Client
+	bucket    string
+	keyPrefix string
 }
 
+// NewS3Store создаёт клиент хранилища и настраивает префикс ключей медиа.
 func NewS3Store(ctx context.Context, cfg *config.Config) (*S3Store, error) {
 	awsCfg, err := awsconfig.LoadDefaultConfig(ctx,
 		awsconfig.WithRegion(cfg.S3Region),
@@ -181,9 +183,15 @@ func NewS3Store(ctx context.Context, cfg *config.Config) (*S3Store, error) {
 		o.UsePathStyle = cfg.S3ForcePathStyle
 	})
 
+	prefix := cfg.S3KeyPrefix
+	if prefix != "" {
+		prefix += "/"
+	}
+
 	return &S3Store{
-		client: client,
-		bucket: cfg.S3Bucket,
+		client:    client,
+		bucket:    cfg.S3Bucket,
+		keyPrefix: prefix,
 	}, nil
 }
 
@@ -192,7 +200,7 @@ func (s *S3Store) BackendName() string { return "selectel-s3" }
 func (s *S3Store) Put(ctx context.Context, key string, data []byte, contentType string) error {
 	_, err := s.client.PutObject(ctx, &s3.PutObjectInput{
 		Bucket:      aws.String(s.bucket),
-		Key:         aws.String(key),
+		Key:         aws.String(s.keyPrefix + key),
 		Body:        bytes.NewReader(data),
 		ContentType: aws.String(contentType),
 	})
@@ -202,7 +210,7 @@ func (s *S3Store) Put(ctx context.Context, key string, data []byte, contentType 
 func (s *S3Store) Get(ctx context.Context, key string) (io.ReadCloser, error) {
 	out, err := s.client.GetObject(ctx, &s3.GetObjectInput{
 		Bucket: aws.String(s.bucket),
-		Key:    aws.String(key),
+		Key:    aws.String(s.keyPrefix + key),
 	})
 	if err != nil {
 		return nil, err
