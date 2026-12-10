@@ -27,6 +27,7 @@ import { api, mediaUrl } from '../../api/client';
 import {
   Avatar,
   BottomDock,
+  ImageLightbox,
   ModalSheet,
   ProgressRing,
   ToggleSwitch,
@@ -66,6 +67,7 @@ export function AdminView({
   const [detailLoading, setDetailLoading] = useState(false);
   const [remindText, setRemindText] = useState('');
   const [sendingRemind, setSendingRemind] = useState(false);
+  const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
 
   // Pairs / Exclusions tab state
   const [pairsSubTab, setPairsSubTab] = useState<'pairs' | 'exclusions'>('pairs');
@@ -1008,12 +1010,20 @@ export function AdminView({
                     ) : null}
                     {selectedDetail.outgoing.delivery_photo_key ? (
                       <div className="pt-1">
-                        <img
-                          src={mediaUrl(selectedDetail.outgoing.delivery_photo_key)}
-                          alt="Штрихкод"
-                          className="max-h-36 rounded-xl bg-white object-contain border"
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setLightboxSrc(mediaUrl(selectedDetail.outgoing!.delivery_photo_key))
+                          }
+                          className="block rounded-xl overflow-hidden bg-white border"
                           style={{ borderColor: 'var(--tma-border)' }}
-                        />
+                        >
+                          <img
+                            src={mediaUrl(selectedDetail.outgoing.delivery_photo_key)}
+                            alt="Штрихкод"
+                            className="max-h-36 object-contain"
+                          />
+                        </button>
                       </div>
                     ) : null}
                   </div>
@@ -1259,6 +1269,11 @@ export function AdminView({
             onClick: () => setTab('settings'),
           },
         ]}
+      />
+      <ImageLightbox
+        src={lightboxSrc}
+        alt="Штрихкод ПВЗ"
+        onClose={() => setLightboxSrc(null)}
       />
     </div>
   );

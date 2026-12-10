@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Send, X } from 'lucide-react';
 import type { ChatChannel, ChatMessage, OutgoingView } from '../types';
 import { api, mediaUrl } from '../api/client';
-import { ModalSheet } from '../components/UI';
+import { ImageLightbox } from '../components/UI';
 import { haptic } from '../telegram/webapp';
 import { formatKB, formatTime } from '../utils/format';
 
@@ -352,34 +352,12 @@ export function ChatsScreen({
       </div>
 
       {/* Fullscreen Photo Preview */}
-      <ModalSheet open={Boolean(zoomPhoto)} onClose={() => setZoomPhoto(null)}>
-        {zoomPhoto ? (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="text-sm font-bold">Изображение</div>
-              <button
-                onClick={() => setZoomPhoto(null)}
-                className="text-xs font-medium"
-                style={{ color: 'var(--tma-green)' }}
-              >
-                Закрыть
-              </button>
-            </div>
-            <div className="rounded-2xl overflow-hidden bg-white border" style={{ borderColor: 'var(--tma-border)' }}>
-              <img
-                src={mediaUrl(zoomPhoto.key)}
-                alt="Фото из чата"
-                className="w-full max-h-[65vh] object-contain"
-              />
-            </div>
-            {zoomPhoto.size > 0 ? (
-              <div className="text-xs" style={{ color: 'var(--tma-text-muted)' }}>
-                AVIF · {formatKB(zoomPhoto.size)}
-              </div>
-            ) : null}
-          </div>
-        ) : null}
-      </ModalSheet>
+      <ImageLightbox
+        src={zoomPhoto ? mediaUrl(zoomPhoto.key) : null}
+        alt="Фото из чата"
+        caption={zoomPhoto && zoomPhoto.size > 0 ? `AVIF · ${formatKB(zoomPhoto.size)}` : undefined}
+        onClose={() => setZoomPhoto(null)}
+      />
     </div>
   );
 }
