@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -236,7 +237,10 @@ func (b *Bot) callAPI(ctx context.Context, method string, payload any, out any) 
 
 	res, err := b.httpClient.Do(req)
 	if err != nil {
-		return err
+		if urlErr, ok := err.(*url.Error); ok {
+			err = urlErr.Err
+		}
+		return fmt.Errorf("telegram API %s: %w", method, err)
 	}
 	defer res.Body.Close()
 

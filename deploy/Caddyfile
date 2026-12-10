@@ -3,12 +3,12 @@
 
 	# Backend REST API & private media proxy
 	handle /api/* {
-		reverse_proxy backend:8080
+		reverse_proxy {$BACKEND_UPSTREAM:backend:8080}
 	}
 
 	# Real-time anonymous chat WebSocket
 	handle /ws {
-		reverse_proxy backend:8080
+		reverse_proxy {$BACKEND_UPSTREAM:backend:8080}
 	}
 
 	# Static React Mini App SPA
