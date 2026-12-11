@@ -54,3 +54,59 @@ func TestSolveTooFewParticipants(t *testing.T) {
 		t.Fatalf("expected ErrTooFewParticipants, got %v", err)
 	}
 }
+
+// Compare existence and every returned assignment with a brute-force oracle
+// for all undirected exclusion graphs on two through six players.
+func TestAllSmallExclusionGraphs(t *testing.T) {
+	for n := 2; n <= 6; n++ {
+		ids := make([]int64, n)
+		for i := range ids {
+			ids[i] = int64(i + 1)
+		}
+		for mask := 0; mask < 1<<(n*(n-1)/2); mask++ {
+			var exclusions []Exclusion
+			var blocked [7][7]bool
+			bit := 1
+			for i := 1; i <= n; i++ {
+				blocked[i][i] = true
+				for j := i + 1; j <= n; j++ {
+					if mask&bit != 0 {
+						blocked[i][j], blocked[j][i] = true, true
+						exclusions = append(exclusions, Exclusion{A: int64(i), B: int64(j)})
+					}
+					bit <<= 1
+				}
+			}
+			var possible func(int, int) bool
+			possible = func(giver, used int) bool {
+				if giver > n {
+					return true
+				}
+				for recipient := 1; recipient <= n; recipient++ {
+					if !blocked[giver][recipient] && used&(1<<recipient) == 0 && possible(giver+1, used|(1<<recipient)) {
+						return true
+					}
+				}
+				return false
+			}
+			pairs, err := Solve(ids, exclusions)
+			if !possible(1, 0) {
+				if err != ErrNoValidAssignment {
+					t.Fatalf("impossible graph n=%d mask=%d: %v", n, mask, err)
+				}
+				continue
+			}
+			if err != nil || len(pairs) != n {
+				t.Fatalf("n=%d mask=%d: %v %v", n, mask, err, pairs)
+			}
+			var seenG, seenR [7]bool
+			for _, p := range pairs {
+				g, r := p.GiverID, p.RecipientID
+				if g < 1 || g > int64(n) || r < 1 || r > int64(n) || seenG[g] || seenR[r] || blocked[g][r] {
+					t.Fatalf("n=%d mask=%d: %v", n, mask, pairs)
+				}
+				seenG[g], seenR[r] = true, true
+			}
+		}
+	}
+}

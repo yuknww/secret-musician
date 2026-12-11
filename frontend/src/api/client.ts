@@ -9,7 +9,6 @@ import type {
   ChatChannel,
   ChatMessage,
   Exclusion,
-  GamePhase,
   GameSettings,
   User,
   WishlistItem,
@@ -136,8 +135,7 @@ export const api = {
     reveal_at: string | null;
     reveal_mode: string;
   }) => request<GameSettings>('/api/admin/settings', { method: 'PUT', body: JSON.stringify(payload) }),
-  adminSetPhase: (phase: GamePhase) =>
-    request<{ phase: GamePhase }>('/api/admin/phase', { method: 'POST', body: JSON.stringify({ phase }) }),
+  adminReveal: () => request<{ ok: boolean }>('/api/admin/reveal', { method: 'POST' }),
   adminRunDraw: () => request<{ ok: boolean; pairs_count: number }>('/api/admin/draw', { method: 'POST' }),
   adminBroadcast: (audience: string, message: string) =>
     request<{ ok: boolean; count: number }>('/api/admin/broadcast', {
@@ -147,7 +145,7 @@ export const api = {
 };
 
 export interface WsEvent {
-  type: 'chat_message' | 'gift_updated' | 'recipient_updated' | 'phase_changed';
+  type: 'connected' | 'chat_message' | 'gift_updated' | 'recipient_updated' | 'phase_changed';
   channel?: ChatChannel;
   payload?: unknown;
 }
@@ -171,6 +169,7 @@ export function useGameWebSocket(enabled: boolean, onEvent: (evt: WsEvent) => vo
         : `devUserId=${encodeURIComponent(getDevTelegramId())}`;
       ws = new WebSocket(`${proto}//${window.location.host}/ws?${qs}`);
 
+      ws.onopen = () => cbRef.current({ type: 'connected' });
       ws.onmessage = (e) => {
         try {
           const parsed = JSON.parse(e.data) as WsEvent;

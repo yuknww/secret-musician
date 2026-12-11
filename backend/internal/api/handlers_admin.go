@@ -51,22 +51,32 @@ func (s *Server) handleAdminOverview(w http.ResponseWriter, r *http.Request) {
 	for _, ex := range exclusions {
 		drawEx = append(drawEx, draw.Exclusion{A: ex.UserAID, B: ex.UserBID})
 	}
-	drawErr := draw.CanSolve(userIDs, drawEx)
+	var drawErr error = db.ErrDrawCompleted
+	if settings.Phase == db.PhaseRegistration {
+		drawErr = draw.CanSolve(userIDs, drawEx)
+	}
+	pending, failed, err := s.repo.DrawNotificationCounts(ctx)
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "notification counts error")
+		return
+	}
 	drawErrMsg := ""
 	if drawErr != nil {
 		drawErrMsg = drawErr.Error()
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"settings":        settings,
-		"total_users":     len(users),
-		"sent_count":      sentCount,
-		"at_pvz_count":    atPVZCount,
-		"received_count":  receivedCount,
-		"exclusions_cnt":  len(exclusions),
-		"can_draw":        drawErr == nil,
-		"draw_error":      drawErrMsg,
-		"media_backend":   s.media.BackendName(),
+		"settings":       settings,
+		"total_users":    len(users),
+		"sent_count":     sentCount,
+		"at_pvz_count":   atPVZCount,
+		"received_count": receivedCount,
+		"exclusions_cnt": len(exclusions),
+		"draw_pending":   pending,
+		"draw_failed":    failed,
+		"can_draw":       drawErr == nil,
+		"draw_error":     drawErrMsg,
+		"media_backend":  s.media.BackendName(),
 	})
 }
 
@@ -138,6 +148,10 @@ func (s *Server) handleAdminRemoveUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.repo.RemoveParticipant(ctx, id); err != nil {
+		if errors.Is(err, db.ErrRegistrationClosed) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "remove error")
 		return
 	}
@@ -198,6 +212,10 @@ func (s *Server) handleAdminAddExclusion(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	ex, err := s.repo.AddExclusion(r.Context(), body.UserAID, body.UserBID, strings.TrimSpace(body.Reason))
+	if errors.Is(err, db.ErrRegistrationClosed) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
@@ -212,6 +230,10 @@ func (s *Server) handleAdminDeleteExclusion(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if err := s.repo.DeleteExclusion(r.Context(), id); err != nil {
+		if errors.Is(err, db.ErrRegistrationClosed) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "delete failed")
 		return
 	}
@@ -252,6 +274,18 @@ func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Reques
 		body.RevealMode = db.RevealModeDateOrReceived
 	}
 
+	if body.AutoDraw && drawAt == nil {
+		writeError(w, http.StatusBadRequest, "Укажи время автоматической жеребьёвки")
+		return
+	}
+	if body.RevealMode == db.RevealModeDate && revealAt == nil {
+		writeError(w, http.StatusBadRequest, "Укажи дату раскрытия")
+		return
+	}
+	if (body.RevealMode == db.RevealModeDate || body.RevealMode == db.RevealModeDateOrReceived) && revealAt != nil && drawAt != nil && !revealAt.After(*drawAt) {
+		writeError(w, http.StatusBadRequest, "Раскрытие должно быть позже жеребьёвки")
+		return
+	}
 	updated, err := s.repo.UpdateSettings(r.Context(), db.UpdateSettingsInput{
 		Title:        defaultStr(body.Title, "Тайный Музыкант"),
 		Greeting:     strings.TrimSpace(body.Greeting),
@@ -270,61 +304,41 @@ func (s *Server) handleAdminUpdateSettings(w http.ResponseWriter, r *http.Reques
 	writeJSON(w, http.StatusOK, updated)
 }
 
-func (s *Server) handleAdminSetPhase(w http.ResponseWriter, r *http.Request) {
+func (s *Server) handleAdminReveal(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	var body struct {
-		Phase string `json:"phase"`
-	}
-	if err := decodeJSON(r, &body); err != nil {
-		writeError(w, http.StatusBadRequest, "Некорректные данные")
+	if err := s.repo.Reveal(ctx, false); err != nil {
+		if errors.Is(err, db.ErrRevealUnavailable) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
+		writeError(w, http.StatusInternalServerError, "Не удалось открыть конверты")
 		return
 	}
-	switch body.Phase {
-	case db.PhaseRegistration, db.PhaseActive, db.PhaseRevealed:
-	default:
-		writeError(w, http.StatusBadRequest, "Неизвестный этап игры")
-		return
-	}
-
-	prev, err := s.repo.GetSettings(ctx)
-	if err != nil {
-		writeError(w, http.StatusInternalServerError, "settings error")
-		return
-	}
-	if err := s.repo.SetPhase(ctx, body.Phase); err != nil {
-		writeError(w, http.StatusInternalServerError, "Не удалось обновить этап")
-		return
-	}
-
-	// Notify everyone when reveal is opened manually
-	if body.Phase == db.PhaseRevealed && prev.Phase != db.PhaseRevealed {
-		if ids, err := s.repo.ListTelegramIDsByAudience(ctx, "all"); err == nil {
-			for _, tgID := range ids {
-				s.bot.NotifyRevealOpened(tgID)
-			}
+	if ids, err := s.repo.ListTelegramIDsByAudience(ctx, "all"); err == nil {
+		for _, id := range ids {
+			s.bot.NotifyRevealOpened(id)
 		}
 	}
-	s.hub.BroadcastAll(ws.Event{Type: "phase_changed", Payload: map[string]string{"phase": body.Phase}})
-	writeJSON(w, http.StatusOK, map[string]string{"phase": body.Phase})
+	s.hub.BroadcastAll(ws.Event{Type: "phase_changed", Payload: map[string]string{"phase": db.PhaseRevealed}})
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
 func (s *Server) handleAdminRunDraw(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	results, err := s.repo.ExecuteDraw(ctx)
+	count, err := s.repo.ExecuteDraw(r.Context(), false)
 	if err != nil {
-		writeError(w, http.StatusBadRequest, err.Error())
+		switch {
+		case errors.Is(err, db.ErrDrawCompleted):
+			writeError(w, http.StatusConflict, err.Error())
+		case errors.Is(err, draw.ErrTooFewParticipants), errors.Is(err, draw.ErrNoValidAssignment):
+			writeError(w, http.StatusBadRequest, err.Error())
+		default:
+			s.logger.Error("draw failed", "err", err)
+			writeError(w, http.StatusInternalServerError, "Не удалось подтвердить результат. Обнови список пар.")
+		}
 		return
 	}
-
-	for _, item := range results {
-		s.bot.NotifyDrawDone(item.GiverTelegramID, item.RecipientName)
-	}
 	s.hub.BroadcastAll(ws.Event{Type: "phase_changed", Payload: map[string]string{"phase": db.PhaseActive}})
-
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok":          true,
-		"pairs_count": len(results),
-	})
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "pairs_count": count})
 }
 
 func (s *Server) handleAdminBroadcast(w http.ResponseWriter, r *http.Request) {

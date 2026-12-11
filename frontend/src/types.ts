@@ -70,7 +70,6 @@ export interface RecipientCard {
 }
 
 export interface OutgoingView {
-  assignment_id: number;
   gift_status: GiftStatus;
   delivery_service: string;
   delivery_code: string;
@@ -86,7 +85,6 @@ export interface OutgoingView {
 }
 
 export interface IncomingView {
-  assignment_id: number;
   gift_status: GiftStatus;
   delivery_service: string;
   delivery_code: string;
@@ -123,7 +121,6 @@ export interface BootstrapResponse {
 
 export interface ChatMessage {
   id: number;
-  assignment_id: number;
   sender_role: 'giver' | 'recipient';
   text: string;
   photo_key: string;
@@ -139,6 +136,8 @@ export interface AdminOverview {
   at_pvz_count: number;
   received_count: number;
   exclusions_cnt: number;
+  draw_pending: number;
+  draw_failed: number;
   can_draw: boolean;
   draw_error: string;
   media_backend: string;
@@ -160,6 +159,7 @@ export interface AdminUserDetail {
   user: User;
   wishlist: WishlistItem[];
   outgoing: {
+    recipient_id: number;
     gift_status: GiftStatus;
     delivery_service: string;
     delivery_code: string;

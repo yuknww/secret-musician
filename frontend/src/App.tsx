@@ -70,6 +70,7 @@ export function App() {
 
   const [toast, setToast] = useState<string | null>(null);
   const [devId, setDevId] = useState(getDevTelegramId);
+  const [connectionVersion, setConnectionVersion] = useState(0);
   const [incomingChatEvt, setIncomingChatEvt] = useState<{
     channel: ChatChannel;
     message: ChatMessage;
@@ -125,9 +126,13 @@ export function App() {
   // Real-time WebSocket handler
   const handleWsEvent = useCallback(
     (evt: WsEvent) => {
-      if (evt.type === 'chat_message' && evt.channel && evt.payload) {
+      if (evt.type === 'connected') {
+        setConnectionVersion((v) => v + 1);
+        loadBootstrap();
+      } else if (evt.type === 'chat_message' && evt.channel && evt.payload) {
         const msg = evt.payload as ChatMessage;
         setIncomingChatEvt({ channel: evt.channel, message: msg });
+        if (msg.sender_role === (evt.channel === 'recipient' ? 'giver' : 'recipient')) return;
         setData((prev) => {
           if (!prev) return prev;
           // If user isn't currently viewing this exact channel, bump unread counter
@@ -327,6 +332,7 @@ export function App() {
             {/* ADMIN MODE */}
             {mode === 'admin' && data.me.is_admin ? (
               <AdminView
+                key={data.settings.phase}
                 me={data.me}
                 onBootstrapRefresh={loadBootstrap}
                 onToast={showToast}
@@ -419,6 +425,7 @@ export function App() {
               <>
                 {userTab === 'chats' ? (
                   <ChatsScreen
+                    connectionVersion={connectionVersion}
                     channel={chatChannel}
                     onChangeChannel={setChatChannel}
                     outgoing={data.outgoing}
@@ -445,6 +452,7 @@ export function App() {
                   />
                 ) : userTab === 'reveal' ? (
                   <RevealScreen
+                    userId={data.me.id}
                     settings={data.settings}
                     canReveal={data.can_reveal}
                     revealedSanta={data.revealed_santa}

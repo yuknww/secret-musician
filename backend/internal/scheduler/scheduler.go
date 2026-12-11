@@ -45,15 +45,12 @@ func (s *Scheduler) tick(ctx context.Context) {
 
 	// 1. Auto-draw when draw_at is reached
 	if settings.Phase == db.PhaseRegistration && settings.AutoDraw && settings.DrawAt != nil && !now.Before(*settings.DrawAt) {
-		results, err := s.repo.ExecuteDraw(ctx)
+		count, err := s.repo.ExecuteDraw(ctx, true)
 		if err != nil {
 			s.logger.Warn("auto-draw skipped or failed", "err", err)
 			return
 		}
-		s.logger.Info("auto-draw completed", "pairs", len(results))
-		for _, r := range results {
-			s.bot.NotifyDrawDone(r.GiverTelegramID, r.RecipientName)
-		}
+		s.logger.Info("auto-draw completed", "pairs", count)
 		s.hub.BroadcastAll(ws.Event{Type: "phase_changed", Payload: map[string]string{"phase": db.PhaseActive}})
 		return
 	}
@@ -62,7 +59,7 @@ func (s *Scheduler) tick(ctx context.Context) {
 	if settings.Phase == db.PhaseActive &&
 		(settings.RevealMode == db.RevealModeDate || settings.RevealMode == db.RevealModeDateOrReceived) &&
 		settings.RevealAt != nil && !now.Before(*settings.RevealAt) {
-		if err := s.repo.SetPhase(ctx, db.PhaseRevealed); err != nil {
+		if err := s.repo.Reveal(ctx, true); err != nil {
 			s.logger.Warn("auto-reveal failed", "err", err)
 			return
 		}

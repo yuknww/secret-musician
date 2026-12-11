@@ -46,7 +46,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 			if recUser, err := s.repo.GetUserByID(ctx, outA.RecipientID); err == nil {
 				recWishlist, _ := s.repo.ListWishlist(ctx, recUser.ID)
 				outgoing = &db.OutgoingView{
-					AssignmentID:      outA.ID,
+
 					GiftStatus:        outA.GiftStatus,
 					DeliveryService:   outA.DeliveryService,
 					DeliveryCode:      outA.DeliveryCode,
@@ -76,7 +76,7 @@ func (s *Server) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 
 		if inA, err := s.repo.GetAssignmentByRecipient(ctx, me.ID); err == nil {
 			incoming = &db.IncomingView{
-				AssignmentID:      inA.ID,
+
 				GiftStatus:        inA.GiftStatus,
 				DeliveryService:   inA.DeliveryService,
 				DeliveryCode:      inA.DeliveryCode,
@@ -194,6 +194,10 @@ func (s *Server) handleSaveProfile(w http.ResponseWriter, r *http.Request) {
 		Wishes:       body.Wishes,
 		AntiWishes:   strings.TrimSpace(body.AntiWishes),
 	})
+	if errors.Is(err, db.ErrRegistrationClosed) {
+		writeError(w, http.StatusConflict, "Регистрация уже закрыта")
+		return
+	}
 	if err != nil {
 		writeError(w, http.StatusInternalServerError, "Не удалось сохранить анкету")
 		return
@@ -226,6 +230,10 @@ func (s *Server) handleLeaveGame(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := s.repo.LeaveGame(ctx, me.ID); err != nil {
+		if errors.Is(err, db.ErrRegistrationClosed) {
+			writeError(w, http.StatusConflict, err.Error())
+			return
+		}
 		writeError(w, http.StatusInternalServerError, "Не удалось выйти из игры")
 		return
 	}
@@ -390,7 +398,7 @@ func (s *Server) handleUpdateDelivery(w http.ResponseWriter, r *http.Request) {
 		s.hub.SendToUser(recUser.ID, ws.Event{Type: "gift_updated", Payload: updated.GiftStatus})
 	}
 
-	writeJSON(w, http.StatusOK, updated)
+	writeJSON(w, http.StatusOK, map[string]string{"gift_status": updated.GiftStatus})
 }
 
 func (s *Server) handleUpdateRevealMessage(w http.ResponseWriter, r *http.Request) {
@@ -413,6 +421,10 @@ func (s *Server) handleMarkReceived(w http.ResponseWriter, r *http.Request) {
 	me := currentUser(r)
 
 	updated, newlyReceived, err := s.repo.MarkIncomingReceived(ctx, me.ID)
+	if errors.Is(err, db.ErrGiftNotSent) {
+		writeError(w, http.StatusConflict, err.Error())
+		return
+	}
 	if err != nil {
 		if errors.Is(err, db.ErrNotFound) {
 			writeError(w, http.StatusNotFound, "Назначение не найдено")
