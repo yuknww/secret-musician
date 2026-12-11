@@ -103,7 +103,7 @@ type Assignment struct {
 
 type ChatMessage struct {
 	ID             int64     `json:"id"`
-	AssignmentID   int64     `json:"assignment_id"`
+	AssignmentID   int64     `json:"-"`
 	SenderRole     string    `json:"sender_role"`
 	Text           string    `json:"text"`
 	PhotoKey       string    `json:"photo_key"`
@@ -114,7 +114,6 @@ type ChatMessage struct {
 
 // Public / Safe DTOs (never leak giver identity prematurely)
 type OutgoingView struct {
-	AssignmentID      int64          `json:"assignment_id"`
 	GiftStatus        string         `json:"gift_status"`
 	DeliveryService   string         `json:"delivery_service"`
 	DeliveryCode      string         `json:"delivery_code"`

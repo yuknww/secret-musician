@@ -156,6 +156,6 @@ func (h *Hub) unregister(c *client) {
 		}
 	}
 	h.mu.Unlock()
-	close(c.send)
+	// The writer exits via connCtx. Concurrent senders may still hold c.
 	_ = c.conn.Close(websocket.StatusNormalClosure, "")
 }

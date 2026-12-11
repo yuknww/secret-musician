@@ -77,6 +77,8 @@ export function AdminView({
   const [exReason, setExReason] = useState('Супруги');
 
   // Draw confirm modal
+  const [confirmReveal, setConfirmReveal] = useState(false);
+  const [revealing, setRevealing] = useState(false);
   const [drawModalOpen, setDrawModalOpen] = useState(false);
   const [runningDraw, setRunningDraw] = useState(false);
 
@@ -150,15 +152,19 @@ export function AdminView({
     }
   };
 
-  const handleSetPhase = async (phase: GamePhase) => {
+  const handleReveal = async () => {
+    setRevealing(true);
     try {
-      await api.adminSetPhase(phase);
+      await api.adminReveal();
       haptic('success');
-      onToast('Этап игры обновлён ✓');
-      await Promise.all([loadAll(), onBootstrapRefresh()]);
+      onToast('Конверты открыты для всех');
     } catch (e) {
       haptic('error');
-      onToast(e instanceof Error ? e.message : 'Ошибка смены этапа');
+      onToast(e instanceof Error ? e.message : 'Не удалось открыть конверты');
+    } finally {
+      setConfirmReveal(false);
+      setRevealing(false);
+      await Promise.all([loadAll(), onBootstrapRefresh()]);
     }
   };
 
@@ -173,6 +179,8 @@ export function AdminView({
     } catch (e) {
       haptic('error');
       onToast(e instanceof Error ? e.message : 'Ошибка жеребьёвки');
+      setDrawModalOpen(false);
+      await Promise.all([loadAll(), onBootstrapRefresh()]);
     } finally {
       setRunningDraw(false);
     }
@@ -343,6 +351,8 @@ export function AdminView({
     );
   }
 
+  const registration = overview.settings.phase === 'registration';
+  const manualReveal = overview.settings.phase === 'active' && overview.settings.reveal_mode === 'manual';
   const phaseLabels: Record<GamePhase, string> = {
     registration: 'Регистрация',
     active: 'Игра идёт',
@@ -372,23 +382,28 @@ export function AdminView({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-1.5 bg-black/20 p-1 rounded-2xl">
-              {(['registration', 'active', 'revealed'] as GamePhase[]).map((ph) => (
-                <button
-                  key={ph}
-                  onClick={() => handleSetPhase(ph)}
-                  className="py-1.5 px-2 rounded-xl text-xs font-semibold transition-all"
-                  style={
-                    overview.settings.phase === ph
-                      ? { backgroundColor: '#FFFFFF', color: '#146E44' }
-                      : { color: 'rgba(255,255,255,0.85)' }
-                  }
-                >
-                  {phaseLabels[ph]}
-                </button>
-              ))}
-            </div>
+            {registration && overview.settings.auto_draw && (
+              <div className="text-xs">
+                Автожеребьёвка · {formatShortDate(overview.settings.draw_at, true)}
+              </div>
+            )}
+            {manualReveal && (
+              <button
+                className="w-full rounded-xl bg-black/20 py-2 text-sm font-semibold"
+                onClick={() => setConfirmReveal(true)}
+              >
+                Открыть конверты всем
+              </button>
+            )}
           </div>
+
+          {(overview.draw_pending > 0 || overview.draw_failed > 0) && (
+            <div className="tma-card rounded-2xl p-3 text-xs">
+              <div className="font-semibold">Уведомления о жеребьёвке</div>
+              <p>В очереди — {overview.draw_pending}. Ошибок отправки — {overview.draw_failed}.</p>
+              <button className="mt-2 font-semibold" onClick={loadAll}>Обновить</button>
+            </div>
+          )}
 
           {/* Dual Progress Rings */}
           <div className="grid grid-cols-2 gap-3">
@@ -448,31 +463,33 @@ export function AdminView({
 
           {/* Quick Actions */}
           <div className="tma-grouped-list">
-            <button
-              onClick={() => setDrawModalOpen(true)}
-              className="tma-grouped-row w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left"
-            >
-              <div className="flex items-center gap-3 min-w-0">
-                <div
-                  className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white"
-                  style={{ backgroundColor: 'var(--tma-primary)' }}
-                >
-                  <Shuffle size={17} />
-                </div>
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold">Провести жеребьёвку</div>
+            {registration && (
+              <button
+                onClick={() => setDrawModalOpen(true)}
+                className="tma-grouped-row w-full px-4 py-3.5 flex items-center justify-between gap-3 text-left"
+              >
+                <div className="flex items-center gap-3 min-w-0">
                   <div
-                    className="text-xs truncate"
-                    style={{ color: overview.can_draw ? 'var(--tma-green)' : 'var(--tma-ruby)' }}
+                    className="w-9 h-9 rounded-xl flex items-center justify-center shrink-0 text-white"
+                    style={{ backgroundColor: 'var(--tma-primary)' }}
                   >
-                    {overview.can_draw
-                      ? `Всё готово · ${overview.total_users} чел., ${overview.exclusions_cnt} исключ.`
-                      : overview.draw_error}
+                    <Shuffle size={17} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-sm font-semibold">Провести жеребьёвку</div>
+                    <div
+                      className="text-xs truncate"
+                      style={{ color: overview.can_draw ? 'var(--tma-green)' : 'var(--tma-ruby)' }}
+                    >
+                      {overview.can_draw
+                        ? `Всё готово · ${overview.total_users} чел., ${overview.exclusions_cnt} исключ.`
+                        : overview.draw_error}
+                    </div>
                   </div>
                 </div>
-              </div>
-              <ChevronRight size={16} style={{ color: 'var(--tma-text-muted)' }} />
-            </button>
+                <ChevronRight size={16} style={{ color: 'var(--tma-text-muted)' }} />
+              </button>
+            )}
 
             <button
               disabled={sendingBc}
@@ -677,12 +694,12 @@ export function AdminView({
                   <p className="text-xs" style={{ color: 'var(--tma-text-muted)' }}>
                     Добавь семейные исключения, если нужно, а затем запускай распределение пар.
                   </p>
-                  <button
+                  {registration && <button
                     onClick={() => setDrawModalOpen(true)}
                     className="tma-btn-primary px-5 py-2.5 rounded-2xl text-xs font-semibold"
                   >
                     Провести жеребьёвку
-                  </button>
+                  </button>}
                 </div>
               ) : (
                 <div className="tma-grouped-list">
@@ -725,13 +742,13 @@ export function AdminView({
                 <p className="text-xs leading-snug" style={{ color: 'var(--tma-text-muted)' }}>
                   Участники в паре исключений не выпадут друг другу (в обе стороны).
                 </p>
-                <button
+                {registration && <button
                   onClick={() => setAddExOpen(true)}
                   className="tma-btn-primary px-3 py-2 rounded-xl text-xs font-semibold shrink-0 inline-flex items-center gap-1"
                 >
                   <Plus size={14} />
                   Добавить
-                </button>
+                </button>}
               </div>
 
               {exclusions.length === 0 ? (
@@ -755,14 +772,14 @@ export function AdminView({
                           </div>
                         ) : null}
                       </div>
-                      <button
+                      {registration && <button
                         onClick={() => handleDeleteExclusion(ex.id)}
                         className="p-1.5 rounded-lg"
                         style={{ color: 'var(--tma-ruby)' }}
                         aria-label="Удалить исключение"
                       >
                         <Trash2 size={15} />
-                      </button>
+                      </button>}
                     </div>
                   ))}
                 </div>
@@ -989,7 +1006,11 @@ export function AdminView({
                   <div className="space-y-1">
                     <div className="flex items-center justify-between gap-2">
                       <span style={{ color: 'var(--tma-text-muted)' }}>Дарит →</span>
-                      <span className="font-bold">{selectedDetail.gifts_to_name}</span>
+                      <span className="font-bold">
+                        {antiSpoiler && selectedDetail.outgoing.recipient_id === me.id
+                          ? 'Скрыто анти-спойлером'
+                          : selectedDetail.gifts_to_name}
+                      </span>
                     </div>
                     <div className="flex items-center justify-between gap-2">
                       <span style={{ color: 'var(--tma-text-muted)' }}>Статус отправки</span>
@@ -1138,7 +1159,7 @@ export function AdminView({
       </ModalSheet>
 
       {/* ADD EXCLUSION MODAL */}
-      <ModalSheet open={addExOpen} onClose={() => setAddExOpen(false)}>
+      <ModalSheet open={addExOpen && registration} onClose={() => setAddExOpen(false)}>
         <div className="space-y-3.5">
           <div className="flex items-center justify-between">
             <h3 className="text-base font-bold">Новое исключение</h3>
@@ -1195,16 +1216,24 @@ export function AdminView({
         </div>
       </ModalSheet>
 
+      <ModalSheet open={confirmReveal && manualReveal} onClose={() => setConfirmReveal(false)}>
+        <div className="space-y-4">
+          <h3 className="text-base font-bold">Раскрыть имена дарителей?</h3>
+          <p className="text-sm">Все участники смогут открыть конверты. Отменить раскрытие нельзя.</p>
+          <div className="flex gap-2">
+            <button className="tma-btn-secondary flex-1 py-3 rounded-xl" onClick={() => setConfirmReveal(false)}>Отмена</button>
+            <button className="tma-btn-primary flex-1 py-3 rounded-xl" disabled={revealing} onClick={handleReveal}>Открыть всем</button>
+          </div>
+        </div>
+      </ModalSheet>
+
       {/* RUN DRAW CONFIRM MODAL */}
-      <ModalSheet open={drawModalOpen} onClose={() => setDrawModalOpen(false)}>
+      <ModalSheet open={drawModalOpen && registration} onClose={() => setDrawModalOpen(false)}>
         <div className="space-y-3.5">
           <h3 className="text-base font-bold">Провести жеребьёвку сейчас?</h3>
           <p className="text-xs leading-relaxed" style={{ color: 'var(--tma-text-muted)' }}>
             Участников: <b>{overview.total_users}</b>, исключений: <b>{overview.exclusions_cnt}</b>.
-            Все зарегистрированные участники сразу получат уведомление в Telegram о том, кому они дарят подарок.
-            {overview.settings.phase !== 'registration'
-              ? ' Внимание: текущие пары и чаты будут пересозданы заново!'
-              : ''}
+            {' '}Регистрация закроется, и бот начнёт отправлять результаты. Повторить жеребьёвку нельзя.
           </p>
           {overview.settings.draw_at ? (
             <div className="text-xs" style={{ color: 'var(--tma-text-muted)' }}>

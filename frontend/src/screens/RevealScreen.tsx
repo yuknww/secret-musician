@@ -7,6 +7,7 @@ import { formatShortDate } from '../utils/format';
 
 export function RevealScreen({
   settings,
+  userId,
   canReveal,
   revealedSanta,
   outgoing,
@@ -14,13 +15,14 @@ export function RevealScreen({
   onToast,
 }: {
   settings: GameSettings;
+  userId: number;
   canReveal: boolean;
   revealedSanta: RevealedSanta | null;
   outgoing: OutgoingView | null;
   onRefresh: () => Promise<void>;
   onToast: (msg: string) => void;
 }) {
-  const storageKey = `sm_envelope_opened_${outgoing?.assignment_id ?? 'main'}`;
+  const storageKey = `sm_envelope_opened_${userId}_${outgoing?.recipient.id ?? 'main'}`;
   const [opened, setOpened] = useState<boolean>(() => localStorage.getItem(storageKey) === '1');
   const [myMessage, setMyMessage] = useState(outgoing?.reveal_message || '');
   const [savingMsg, setSavingMsg] = useState(false);

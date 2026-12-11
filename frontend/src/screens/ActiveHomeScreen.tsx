@@ -16,6 +16,7 @@ import {
 import type { GameSettings, IncomingView, OutgoingView } from '../types';
 import { api, mediaUrl } from '../api/client';
 import { Avatar, BarcodeViewerModal, ModalSheet } from '../components/UI';
+import { useLocalPhoto } from '../utils/useLocalPhoto';
 import { haptic, openExternal } from '../telegram/webapp';
 import { formatDateOnly, formatKB } from '../utils/format';
 
@@ -51,6 +52,8 @@ export function ActiveHomeScreen({
   const [customService, setCustomService] = useState('');
   const [code, setCode] = useState(outgoing?.delivery_code || '');
   const [comment, setComment] = useState(outgoing?.delivery_comment || '');
+  const [photoFile, setPhotoFile] = useState<File | null>(null);
+  const preview = useLocalPhoto(photoFile);
   const [photoKey, setPhotoKey] = useState(outgoing?.delivery_photo_key || '');
   const [photoSize, setPhotoSize] = useState(outgoing?.delivery_photo_size || 0);
   const [revealMessage, setRevealMessage] = useState(outgoing?.reveal_message || '');
@@ -69,6 +72,7 @@ export function ActiveHomeScreen({
     }
     setCode(outgoing?.delivery_code || '');
     setComment(outgoing?.delivery_comment || '');
+    setPhotoFile(null);
     setPhotoKey(outgoing?.delivery_photo_key || '');
     setPhotoSize(outgoing?.delivery_photo_size || 0);
     setRevealMessage(outgoing?.reveal_message || '');
@@ -89,6 +93,7 @@ export function ActiveHomeScreen({
     setUploading(true);
     try {
       const res = await api.uploadMedia(file);
+      setPhotoFile(file);
       setPhotoKey(res.key);
       setPhotoSize(res.size_bytes);
       haptic('success');
@@ -129,7 +134,7 @@ export function ActiveHomeScreen({
       const hasPickup = Boolean(nextCode || nextPhotoKey);
       onToast(
         hasPickup
-          ? 'Данные для получения отправлены! Получатель получил пуш в ТГ 📲'
+          ? 'Данные для получения сохранены 📲'
           : 'Отмечено: подарок в пути! Код ПВЗ добавишь, когда посылка приедет 🚚',
       );
       setDispatchOpen(false);
@@ -805,7 +810,7 @@ export function ActiveHomeScreen({
                   }}
                 >
                   <img
-                    src={mediaUrl(photoKey)}
+                    src={photoFile ? preview : mediaUrl(photoKey)}
                     alt="Штрихкод"
                     className="w-14 h-14 rounded-xl object-cover bg-white shrink-0"
                   />
@@ -818,6 +823,7 @@ export function ActiveHomeScreen({
                   <button
                     type="button"
                     onClick={() => {
+                      setPhotoFile(null);
                       setPhotoKey('');
                       setPhotoSize(0);
                     }}

@@ -12,7 +12,12 @@ import (
 )
 
 var (
-	ErrNotFound = errors.New("not found")
+	ErrNotFound           = errors.New("not found")
+	ErrRegistrationClosed = errors.New("регистрация завершена")
+	ErrDrawCompleted      = errors.New("жеребьёвка уже состоялась")
+	ErrNotDue             = errors.New("условия автоматического запуска изменились")
+	ErrRevealUnavailable  = errors.New("раскрытие сейчас недоступно")
+	ErrGiftNotSent        = errors.New("подарок ещё не отправлен")
 )
 
 type Repo struct {
@@ -89,9 +94,39 @@ func (r *Repo) UpdateSettings(ctx context.Context, in UpdateSettingsInput) (*Gam
 	return r.GetSettings(ctx)
 }
 
-func (r *Repo) SetPhase(ctx context.Context, phase string) error {
-	_, err := r.pool.Exec(ctx, `UPDATE game_settings SET phase = $1, updated_at = NOW() WHERE id = 1`, phase)
-	return err
+// Both the scheduler and the admin must win this transition before notifying anyone.
+func (r *Repo) Reveal(ctx context.Context, automatic bool) error {
+	tag, err := r.pool.Exec(ctx, `
+		UPDATE game_settings
+		SET phase = 'revealed', updated_at = NOW()
+		WHERE id = 1 AND phase = 'active' AND EXISTS (SELECT FROM assignments)
+		  AND (
+		    ($1 AND reveal_mode IN ('date', 'date_or_received') AND reveal_at <= NOW())
+		    OR (NOT $1 AND reveal_mode = 'manual')
+		  )
+	`, automatic)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrRevealUnavailable
+	}
+	return nil
+}
+
+// Lock the same row as ExecuteDraw before any change to the roster or exclusions.
+// The next statement sees the committed roster after waiting for the lock.
+func (r *Repo) withRegistration(ctx context.Context, change func(pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		var phase string
+		if err := tx.QueryRow(ctx, `SELECT phase FROM game_settings WHERE id = 1 FOR UPDATE`).Scan(&phase); err != nil {
+			return err
+		}
+		if phase != PhaseRegistration {
+			return ErrRegistrationClosed
+		}
+		return change(tx)
+	})
 }
 
 // =============================================================================
@@ -157,7 +192,12 @@ type ProfileInput struct {
 
 func (r *Repo) SaveUserProfile(ctx context.Context, userID int64, in ProfileInput) (*User, error) {
 	var u User
-	err := r.pool.QueryRow(ctx, `
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		var phase string
+		if err := tx.QueryRow(ctx, `SELECT phase FROM game_settings WHERE id = 1 FOR UPDATE`).Scan(&phase); err != nil {
+			return err
+		}
+		err := tx.QueryRow(ctx, `
 		UPDATE users
 		SET full_name = $2,
 		    phone = $3,
@@ -169,16 +209,21 @@ func (r *Repo) SaveUserProfile(ctx context.Context, userID int64, in ProfileInpu
 		    anti_wishes = $9,
 		    is_registered = TRUE,
 		    updated_at = NOW()
-		WHERE id = $1
+		WHERE id = $1 AND (is_registered OR $10)
 		RETURNING id, telegram_id, username, tg_first_name, tg_photo_url,
 		          full_name, phone, instrument, clothing_size, home_address, pvz_addresses,
 		          wishes, anti_wishes, is_admin, is_registered, created_at, updated_at
 	`, userID, in.FullName, in.Phone, in.Instrument, in.ClothingSize,
-		in.HomeAddress, in.PvzAddresses, in.Wishes, in.AntiWishes).Scan(
-		&u.ID, &u.TelegramID, &u.Username, &u.TgFirstName, &u.TgPhotoURL,
-		&u.FullName, &u.Phone, &u.Instrument, &u.ClothingSize, &u.HomeAddress, &u.PvzAddresses,
-		&u.Wishes, &u.AntiWishes, &u.IsAdmin, &u.IsRegistered, &u.CreatedAt, &u.UpdatedAt,
-	)
+			in.HomeAddress, in.PvzAddresses, in.Wishes, in.AntiWishes, phase == PhaseRegistration).Scan(
+			&u.ID, &u.TelegramID, &u.Username, &u.TgFirstName, &u.TgPhotoURL,
+			&u.FullName, &u.Phone, &u.Instrument, &u.ClothingSize, &u.HomeAddress, &u.PvzAddresses,
+			&u.Wishes, &u.AntiWishes, &u.IsAdmin, &u.IsRegistered, &u.CreatedAt, &u.UpdatedAt,
+		)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrRegistrationClosed
+		}
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -186,14 +231,11 @@ func (r *Repo) SaveUserProfile(ctx context.Context, userID int64, in ProfileInpu
 }
 
 func (r *Repo) LeaveGame(ctx context.Context, userID int64) error {
-	_, err := r.pool.Exec(ctx, `
-		UPDATE users SET is_registered = FALSE, updated_at = NOW() WHERE id = $1
-	`, userID)
-	if err != nil {
+	// Exclusions stay attached to the account if the player rejoins.
+	return r.withRegistration(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `UPDATE users SET is_registered = FALSE, updated_at = NOW() WHERE id = $1`, userID)
 		return err
-	}
-	_, _ = r.pool.Exec(ctx, `DELETE FROM exclusions WHERE user_a_id = $1 OR user_b_id = $1`, userID)
-	return nil
+	})
 }
 
 func (r *Repo) RemoveParticipant(ctx context.Context, userID int64) error {
@@ -316,7 +358,8 @@ func (r *Repo) ListExclusions(ctx context.Context) ([]Exclusion, error) {
 		FROM exclusions e
 		JOIN users ua ON ua.id = e.user_a_id
 		JOIN users ub ON ub.id = e.user_b_id
-		ORDER BY e.id ASC
+		WHERE ua.is_registered AND ub.is_registered
+ ORDER BY e.id ASC
 	`)
 	if err != nil {
 		return nil, err
@@ -341,24 +384,30 @@ func (r *Repo) AddExclusion(ctx context.Context, userA, userB int64, reason stri
 	if userA > userB {
 		userA, userB = userB, userA
 	}
-	var id int64
-	err := r.pool.QueryRow(ctx, `
+	var ex Exclusion
+	err := r.withRegistration(ctx, func(tx pgx.Tx) error {
+		var id int64
+		err := tx.QueryRow(ctx, `
 		INSERT INTO exclusions (user_a_id, user_b_id, reason)
-		VALUES ($1, $2, $3)
+		SELECT $1::bigint, $2::bigint, $3
+		WHERE (SELECT COUNT(*) FROM users WHERE id IN ($1, $2) AND is_registered) = 2
 		ON CONFLICT (user_a_id, user_b_id) DO UPDATE SET reason = EXCLUDED.reason
 		RETURNING id
 	`, userA, userB, reason).Scan(&id)
-	if err != nil {
-		return nil, err
-	}
-	var ex Exclusion
-	err = r.pool.QueryRow(ctx, `
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errors.New("оба игрока должны участвовать в игре")
+		}
+		if err != nil {
+			return err
+		}
+		return tx.QueryRow(ctx, `
 		SELECT e.id, e.user_a_id, e.user_b_id, ua.full_name, ub.full_name, e.reason, e.created_at
 		FROM exclusions e
 		JOIN users ua ON ua.id = e.user_a_id
 		JOIN users ub ON ub.id = e.user_b_id
 		WHERE e.id = $1
 	`, id).Scan(&ex.ID, &ex.UserAID, &ex.UserBID, &ex.UserAName, &ex.UserBName, &ex.Reason, &ex.CreatedAt)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -366,101 +415,84 @@ func (r *Repo) AddExclusion(ctx context.Context, userA, userB int64, reason stri
 }
 
 func (r *Repo) DeleteExclusion(ctx context.Context, id int64) error {
-	_, err := r.pool.Exec(ctx, `DELETE FROM exclusions WHERE id = $1`, id)
-	return err
+	return r.withRegistration(ctx, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `DELETE FROM exclusions WHERE id = $1`, id)
+		return err
+	})
 }
 
 // =============================================================================
 // Draw & Assignments
 // =============================================================================
 
-type DrawResultItem struct {
-	GiverTelegramID int64
-	RecipientName   string
-}
-
-// ExecuteDraw solves the derangement with exclusions and atomically writes assignments + switches phase to active.
-func (r *Repo) ExecuteDraw(ctx context.Context) ([]DrawResultItem, error) {
-	tx, err := r.pool.Begin(ctx)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback(ctx)
-
-	// Prevent concurrent draws
-	var phase string
-	if err := tx.QueryRow(ctx, `SELECT phase FROM game_settings WHERE id = 1 FOR UPDATE`).Scan(&phase); err != nil {
-		return nil, err
-	}
-
-	users := make([]User, 0)
-	uRows, err := tx.Query(ctx, `SELECT id, telegram_id, full_name FROM users WHERE is_registered = TRUE ORDER BY id ASC`)
-	if err != nil {
-		return nil, err
-	}
-	userByID := make(map[int64]User)
-	var userIDs []int64
-	for uRows.Next() {
-		var u User
-		if err := uRows.Scan(&u.ID, &u.TelegramID, &u.FullName); err != nil {
-			uRows.Close()
-			return nil, err
+// ExecuteDraw commits a single immutable set of pairs and notification jobs.
+// A second caller must re-check the phase after waiting for the first to commit.
+func (r *Repo) ExecuteDraw(ctx context.Context, automatic bool) (int, error) {
+	var count int
+	err := pgx.BeginFunc(ctx, r.pool, func(tx pgx.Tx) error {
+		var phase string
+		var due bool
+		err := tx.QueryRow(ctx, `
+			SELECT phase, auto_draw AND draw_at IS NOT NULL AND draw_at <= NOW()
+			FROM game_settings WHERE id = 1 FOR UPDATE
+		`).Scan(&phase, &due)
+		if err != nil {
+			return err
 		}
-		users = append(users, u)
-		userByID[u.ID] = u
-		userIDs = append(userIDs, u.ID)
-	}
-	uRows.Close()
-	if err := uRows.Err(); err != nil {
-		return nil, err
-	}
-
-	exRows, err := tx.Query(ctx, `SELECT user_a_id, user_b_id FROM exclusions`)
-	if err != nil {
-		return nil, err
-	}
-	var exclusions []draw.Exclusion
-	for exRows.Next() {
-		var ex draw.Exclusion
-		if err := exRows.Scan(&ex.A, &ex.B); err != nil {
-			exRows.Close()
-			return nil, err
+		if phase != PhaseRegistration {
+			return ErrDrawCompleted
 		}
-		exclusions = append(exclusions, ex)
-	}
-	exRows.Close()
-
-	pairs, err := draw.Solve(userIDs, exclusions)
-	if err != nil {
-		return nil, err
-	}
-
-	// Clear any previous assignments (if admin re-runs before gifts are active)
-	if _, err := tx.Exec(ctx, `DELETE FROM assignments`); err != nil {
-		return nil, err
-	}
-
-	results := make([]DrawResultItem, 0, len(pairs))
-	for _, p := range pairs {
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO assignments (giver_id, recipient_id) VALUES ($1, $2)
-		`, p.GiverID, p.RecipientID); err != nil {
-			return nil, fmt.Errorf("insert assignment: %w", err)
+		if automatic && !due {
+			return ErrNotDue
 		}
-		results = append(results, DrawResultItem{
-			GiverTelegramID: userByID[p.GiverID].TelegramID,
-			RecipientName:   userByID[p.RecipientID].FullName,
-		})
-	}
+		var existing bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM assignments)`).Scan(&existing); err != nil {
+			return err
+		}
+		if existing {
+			return ErrDrawCompleted
+		}
 
-	if _, err := tx.Exec(ctx, `UPDATE game_settings SET phase = $1, updated_at = NOW() WHERE id = 1`, PhaseActive); err != nil {
-		return nil, err
-	}
+		rows, err := tx.Query(ctx, `SELECT id FROM users WHERE is_registered ORDER BY id`)
+		if err != nil {
+			return err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+		if err != nil {
+			return err
+		}
+		rows, err = tx.Query(ctx, `SELECT user_a_id, user_b_id FROM exclusions`)
+		if err != nil {
+			return err
+		}
+		exclusions, err := pgx.CollectRows(rows, pgx.RowToStructByPos[draw.Exclusion])
+		if err != nil {
+			return err
+		}
 
-	if err := tx.Commit(ctx); err != nil {
-		return nil, err
+		pairs, err := draw.Solve(ids, exclusions)
+		if err != nil {
+			return err
+		}
+		// Do not encode the giver order in assignment IDs or delivery order.
+		for _, pair := range pairs {
+			if _, err := tx.Exec(ctx, `
+				WITH new_pair AS (
+					INSERT INTO assignments (giver_id, recipient_id) VALUES ($1, $2) RETURNING id
+				)
+				INSERT INTO draw_notifications (assignment_id) SELECT id FROM new_pair
+			`, pair.GiverID, pair.RecipientID); err != nil {
+				return fmt.Errorf("save assignment: %w", err)
+			}
+		}
+		count = len(pairs)
+		_, err = tx.Exec(ctx, `UPDATE game_settings SET phase = 'active', updated_at = NOW() WHERE id = 1`)
+		return err
+	})
+	if err != nil {
+		return 0, err
 	}
-	return results, nil
+	return count, nil
 }
 
 func (r *Repo) GetAssignmentByGiver(ctx context.Context, giverID int64) (*Assignment, error) {
@@ -498,7 +530,19 @@ type DeliveryUpdateInput struct {
 }
 
 func (r *Repo) UpdateOutgoingDelivery(ctx context.Context, giverID int64, in DeliveryUpdateInput) (*Assignment, string, error) {
-	cur, err := r.GetAssignmentByGiver(ctx, giverID)
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	defer tx.Rollback(ctx)
+	var cur Assignment
+	err = tx.QueryRow(ctx, `
+		SELECT gift_status, sent_at, pickup_ready_at, reveal_message
+		FROM assignments WHERE giver_id = $1 FOR UPDATE
+	`, giverID).Scan(&cur.GiftStatus, &cur.SentAt, &cur.PickupReadyAt, &cur.RevealMessage)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, "", ErrNotFound
+	}
 	if err != nil {
 		return nil, "", err
 	}
@@ -527,7 +571,7 @@ func (r *Repo) UpdateOutgoingDelivery(ctx context.Context, giverID int64, in Del
 	}
 
 	var updated Assignment
-	err = r.pool.QueryRow(ctx, `
+	err = tx.QueryRow(ctx, `
 		UPDATE assignments
 		SET gift_status = $2,
 		    delivery_service = $3,
@@ -550,6 +594,9 @@ func (r *Repo) UpdateOutgoingDelivery(ctx context.Context, giverID int64, in Del
 	if err != nil {
 		return nil, "", err
 	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, "", err
+	}
 	return &updated, prevStatus, nil
 }
 
@@ -565,20 +612,11 @@ func (r *Repo) UpdateRevealMessage(ctx context.Context, giverID int64, msg strin
 }
 
 func (r *Repo) MarkIncomingReceived(ctx context.Context, recipientID int64) (*Assignment, bool, error) {
-	cur, err := r.GetAssignmentByRecipient(ctx, recipientID)
-	if err != nil {
-		return nil, false, err
-	}
-	alreadyReceived := cur.GiftStatus == GiftReceived
-	if alreadyReceived {
-		return cur, false, nil
-	}
-
 	var updated Assignment
-	err = r.pool.QueryRow(ctx, `
+	err := r.pool.QueryRow(ctx, `
 		UPDATE assignments
 		SET gift_status = $2, received_at = NOW()
-		WHERE recipient_id = $1
+		WHERE recipient_id = $1 AND gift_status IN ('in_transit', 'at_pvz')
 		RETURNING id, giver_id, recipient_id, gift_status, delivery_service, delivery_code, delivery_comment,
 		          delivery_photo_key, delivery_photo_size, sent_at, pickup_ready_at, received_at, reveal_message, created_at
 	`, recipientID, GiftReceived).Scan(
@@ -587,6 +625,16 @@ func (r *Repo) MarkIncomingReceived(ctx context.Context, recipientID int64) (*As
 		&updated.DeliveryPhotoKey, &updated.DeliveryPhotoSize,
 		&updated.SentAt, &updated.PickupReadyAt, &updated.ReceivedAt, &updated.RevealMessage, &updated.CreatedAt,
 	)
+	if errors.Is(err, pgx.ErrNoRows) {
+		cur, err := r.GetAssignmentByRecipient(ctx, recipientID)
+		if err != nil {
+			return nil, false, err
+		}
+		if cur.GiftStatus == GiftReceived {
+			return cur, false, nil
+		}
+		return nil, false, ErrGiftNotSent
+	}
 	if err != nil {
 		return nil, false, err
 	}

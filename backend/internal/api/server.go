@@ -50,13 +50,14 @@ func (s *Server) Router() http.Handler {
 	r := chi.NewRouter()
 	r.Use(middleware.RealIP)
 	r.Use(middleware.Recoverer)
-	r.Use(middleware.Timeout(30 * time.Second))
+
 	r.Use(s.corsMiddleware)
 
 	r.Get("/api/health", s.handleHealth)
 	r.Get("/ws", s.handleWebSocket)
 
 	r.Route("/api", func(r chi.Router) {
+		r.Use(middleware.Timeout(30 * time.Second))
 		r.Use(s.authMiddleware)
 
 		// Participant endpoints
@@ -92,7 +93,7 @@ func (s *Server) Router() http.Handler {
 			r.Post("/exclusions", s.handleAdminAddExclusion)
 			r.Delete("/exclusions/{id}", s.handleAdminDeleteExclusion)
 			r.Put("/settings", s.handleAdminUpdateSettings)
-			r.Post("/phase", s.handleAdminSetPhase)
+			r.Post("/reveal", s.handleAdminReveal)
 			r.Post("/draw", s.handleAdminRunDraw)
 			r.Post("/broadcast", s.handleAdminBroadcast)
 		})

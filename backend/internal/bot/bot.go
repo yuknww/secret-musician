@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html"
 	"io"
@@ -12,6 +13,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/yuknww/secretMusician_bot/backend/internal/db"
 )
 
 type Bot struct {
@@ -23,11 +26,12 @@ type Bot struct {
 }
 
 type outboundMsg struct {
-	chatID      int64
-	text        string
-	buttonText  string
-	startParam  string
-	parseMode   string
+	attempt    int
+	chatID     int64
+	text       string
+	buttonText string
+	startParam string
+	parseMode  string
 }
 
 func New(token, webAppURL string, logger *slog.Logger) *Bot {
@@ -47,7 +51,7 @@ func (b *Bot) Enabled() bool {
 }
 
 // Start runs the rate-limited notification dispatcher and Telegram Long Polling loop.
-func (b *Bot) Start(ctx context.Context) {
+func (b *Bot) Start(ctx context.Context, repo *db.Repo) {
 	if !b.Enabled() {
 		b.logger.Warn("BOT_TOKEN is empty; Telegram bot and notifications are disabled")
 		return
@@ -63,27 +67,90 @@ func (b *Bot) Start(ctx context.Context) {
 	}
 
 	// Rate-limited notification worker (~20 messages/sec, safe below Telegram 30/sec global limit)
-	go b.dispatchLoop(ctx)
+	go b.dispatchLoop(ctx, repo)
 
 	// Long Polling loop
 	go b.pollLoop(ctx)
 }
 
-func (b *Bot) dispatchLoop(ctx context.Context) {
+type telegramError struct {
+	status     int
+	retryAfter int
+}
+
+func (e *telegramError) Error() string { return fmt.Sprintf("Telegram HTTP %d", e.status) }
+
+func retryDelay(err error, attempt int) time.Duration {
+	if err == nil || attempt >= 8 {
+		return 0
+	}
+	var apiErr *telegramError
+	if errors.As(err, &apiErr) {
+		if apiErr.status == 429 && apiErr.retryAfter > 0 {
+			return time.Duration(apiErr.retryAfter) * time.Second
+		}
+		if apiErr.status < 500 && apiErr.status != 429 && apiErr.status != 408 {
+			return 0
+		}
+	}
+	return time.Second << attempt
+}
+
+func (b *Bot) dispatchLoop(ctx context.Context, repo *db.Repo) {
 	ticker := time.NewTicker(55 * time.Millisecond)
 	defer ticker.Stop()
+	var nextPoll time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case msg := <-b.outbox:
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
+		case now := <-ticker.C:
+			var job *db.DrawNotification
+			var msg outboundMsg
+			if !now.Before(nextPoll) {
+				var err error
+				job, err = repo.ClaimDrawNotification(ctx)
+				if err != nil {
+					b.logger.Warn("draw queue unavailable", "err", err)
+				}
+				if job == nil {
+					nextPoll = now.Add(2 * time.Second)
+				}
 			}
-			if err := b.sendMessageNow(ctx, msg); err != nil {
-				b.logger.Warn("telegram sendMessage failed", "chat_id", msg.chatID, "err", err)
+			if job != nil {
+				msg = drawMessage(job.TelegramID, job.RecipientName)
+				msg.attempt = job.Attempt
+			} else {
+				select {
+				case msg = <-b.outbox:
+					msg.attempt++
+				default:
+					continue
+				}
+			}
+			err := b.sendMessageNow(ctx, msg)
+			delay := retryDelay(err, msg.attempt)
+			if err != nil {
+				b.logger.Warn("telegram sendMessage failed", "chat_id", msg.chatID, "err", err, "retry_in", delay)
+			}
+			if job != nil {
+				if updateErr := repo.FinishDrawNotification(ctx, job, err == nil, delay); updateErr != nil {
+					b.logger.Warn("could not update draw notification", "err", updateErr)
+				}
+			} else if delay > 0 {
+				time.AfterFunc(delay, func() {
+					if ctx.Err() == nil {
+						b.enqueue(msg)
+					}
+				})
+			}
+			var apiErr *telegramError
+			if errors.As(err, &apiErr) && apiErr.status == 429 && delay > 0 {
+				select {
+				case <-time.After(delay):
+				case <-ctx.Done():
+					return
+				}
 			}
 		}
 	}
@@ -249,7 +316,13 @@ func (b *Bot) callAPI(ctx context.Context, method string, payload any, out any) 
 		return err
 	}
 	if res.StatusCode >= 400 {
-		return fmt.Errorf("telegram API %s HTTP %d: %s", method, res.StatusCode, string(respBytes))
+		var result struct {
+			Parameters struct {
+				RetryAfter int `json:"retry_after"`
+			} `json:"parameters"`
+		}
+		_ = json.Unmarshal(respBytes, &result)
+		return &telegramError{status: res.StatusCode, retryAfter: result.Parameters.RetryAfter}
 	}
 	if out != nil {
 		return json.Unmarshal(respBytes, out)
@@ -261,8 +334,8 @@ func (b *Bot) callAPI(ctx context.Context, method string, payload any, out any) 
 // High-Level Notification Helpers
 // =============================================================================
 
-func (b *Bot) NotifyDrawDone(tgID int64, recipientName string) {
-	b.enqueue(outboundMsg{
+func drawMessage(tgID int64, recipientName string) outboundMsg {
+	return outboundMsg{
 		chatID: tgID,
 		text: fmt.Sprintf(
 			"🎄 <b>Жеребьёвка «Тайный Музыкант» состоялась!</b>\n\nМы перемешали участников чата. Ты даришь подарок: <b>%s</b>!\n\nОткрой мини-приложение, чтобы посмотреть анкету, удобные ПВЗ, пожелания и вишлист.",
@@ -271,7 +344,7 @@ func (b *Bot) NotifyDrawDone(tgID int64, recipientName string) {
 		buttonText: "Узнать подробности 🎁",
 		startParam: "game",
 		parseMode:  "HTML",
-	})
+	}
 }
 
 func (b *Bot) NotifyNewChatMessage(tgID int64, senderIsGiver bool, senderName, text string, hasPhoto bool) {

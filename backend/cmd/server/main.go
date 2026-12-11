@@ -60,7 +60,7 @@ func main() {
 	repo := db.NewRepo(pool)
 	hub := ws.NewHub(logger)
 	tgBot := bot.New(cfg.BotToken, cfg.WebAppURL, logger)
-	tgBot.Start(ctx)
+	tgBot.Start(ctx, repo)
 
 	sched := scheduler.New(repo, tgBot, hub, logger)
 	sched.Start(ctx)

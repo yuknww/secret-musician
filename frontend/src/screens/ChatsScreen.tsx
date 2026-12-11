@@ -3,10 +3,25 @@ import { ImagePlus, Send, X } from 'lucide-react';
 import type { ChatChannel, ChatMessage, OutgoingView } from '../types';
 import { api, mediaUrl } from '../api/client';
 import { ImageLightbox } from '../components/UI';
+import { useLocalPhoto } from '../utils/useLocalPhoto';
 import { haptic } from '../telegram/webapp';
 import { formatKB, formatTime } from '../utils/format';
 
+type Draft = {
+  text: string;
+  photoKey: string;
+  photoSize: number;
+  file: File | null;
+  uploading: boolean;
+  sending: boolean;
+};
+
+const emptyDraft: Draft = {
+  text: '', photoKey: '', photoSize: 0, file: null, uploading: false, sending: false,
+};
+
 export function ChatsScreen({
+  connectionVersion,
   channel,
   onChangeChannel,
   outgoing,
@@ -15,6 +30,7 @@ export function ChatsScreen({
   onReadChannel,
   onToast,
 }: {
+  connectionVersion: number;
   channel: ChatChannel;
   onChangeChannel: (ch: ChatChannel) => void;
   outgoing: OutgoingView | null;
@@ -23,14 +39,26 @@ export function ChatsScreen({
   onReadChannel: (ch: ChatChannel) => void;
   onToast: (msg: string) => void;
 }) {
-  const [messages, setMessages] = useState<ChatMessage[]>([]);
-  const [myRole, setMyRole] = useState<'giver' | 'recipient'>('giver');
+  const [history, setHistory] = useState<Record<ChatChannel, ChatMessage[]>>({
+    recipient: [], santa: [],
+  });
+  const messages = history[channel];
+  const myRole = channel === 'recipient' ? 'giver' : 'recipient';
   const [loading, setLoading] = useState(true);
-  const [text, setText] = useState('');
-  const [photoKey, setPhotoKey] = useState('');
-  const [photoSize, setPhotoSize] = useState(0);
-  const [uploading, setUploading] = useState(false);
-  const [sending, setSending] = useState(false);
+  const [drafts, setDrafts] = useState<Record<ChatChannel, Draft>>({
+    recipient: emptyDraft, santa: emptyDraft,
+  });
+  const { text, photoKey, photoSize, file, uploading, sending } = drafts[channel];
+  const preview = useLocalPhoto(file);
+  const patchDraft = (patch: Partial<Draft>) => {
+    setDrafts((prev) => ({ ...prev, [channel]: { ...prev[channel], ...patch } }));
+  };
+  const append = (message: ChatMessage) => {
+    setHistory((prev) => {
+      if (prev[channel].some((m) => m.id === message.id)) return prev;
+      return { ...prev, [channel]: [...prev[channel], message] };
+    });
+  };
   const [zoomPhoto, setZoomPhoto] = useState<{ key: string; size: number } | null>(null);
 
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -44,13 +72,15 @@ export function ChatsScreen({
       .listChatMessages(channel)
       .then((res) => {
         if (cancelled) return;
-        setMyRole(res.my_role);
-        setMessages(res.messages || []);
+        setHistory((prev) => {
+          const loaded = res.messages || [];
+          const latestId = loaded.at(-1)?.id ?? 0;
+          return { ...prev, [channel]: [...loaded, ...prev[channel].filter((m) => m.id > latestId)] };
+        });
         onReadChannel(channel);
       })
       .catch((e) => {
         if (!cancelled) {
-          setMessages([]);
           onToast(e instanceof Error ? e.message : 'Чат пока недоступен');
         }
       })
@@ -60,16 +90,13 @@ export function ChatsScreen({
     return () => {
       cancelled = true;
     };
-  }, [channel]);
+  }, [channel, connectionVersion]);
 
   // Append incoming WebSocket chat message in real time
   useEffect(() => {
     if (!incomingEvent) return;
     if (incomingEvent.channel !== channel) return;
-    setMessages((prev) => {
-      if (prev.some((m) => m.id === incomingEvent.message.id)) return prev;
-      return [...prev, incomingEvent.message];
-    });
+    append(incomingEvent.message);
     // Acknowledge read in background if message came from peer
     if (incomingEvent.message.sender_role !== myRole) {
       api.listChatMessages(channel).then(() => onReadChannel(channel)).catch(() => {});
@@ -82,41 +109,38 @@ export function ChatsScreen({
   }, [messages.length, loading]);
 
   const handleUpload = async (file: File) => {
-    setUploading(true);
+    patchDraft({ uploading: true });
     try {
       const res = await api.uploadMedia(file);
-      setPhotoKey(res.key);
-      setPhotoSize(res.size_bytes);
+      patchDraft({ photoKey: res.key, photoSize: res.size_bytes, file });
       haptic('select');
     } catch (e) {
       haptic('error');
       onToast(e instanceof Error ? e.message : 'Ошибка загрузки фото');
     } finally {
-      setUploading(false);
+      patchDraft({ uploading: false });
       if (fileRef.current) fileRef.current.value = '';
     }
   };
 
   const handleSend = async () => {
     const trimmed = text.trim();
-    if (!trimmed && !photoKey) return;
-    setSending(true);
+    if (sending || uploading || (!trimmed && !photoKey)) return;
+    patchDraft({ sending: true });
     try {
       const sent = await api.sendChatMessage(channel, {
         text: trimmed,
         photo_key: photoKey,
         photo_size_bytes: photoSize,
       });
-      setMessages((prev) => (prev.some((m) => m.id === sent.id) ? prev : [...prev, sent]));
-      setText('');
-      setPhotoKey('');
-      setPhotoSize(0);
+      append(sent);
+      patchDraft(emptyDraft);
       haptic('light');
     } catch (e) {
       haptic('error');
       onToast(e instanceof Error ? e.message : 'Не удалось отправить сообщение');
     } finally {
-      setSending(false);
+      patchDraft({ sending: false });
     }
   };
 
@@ -279,7 +303,7 @@ export function ChatsScreen({
             style={{ backgroundColor: 'var(--tma-surface-2)' }}
           >
             <img
-              src={mediaUrl(photoKey)}
+              src={preview}
               alt="Превью"
               className="w-10 h-10 rounded-lg object-cover bg-white"
             />
@@ -292,8 +316,7 @@ export function ChatsScreen({
             <button
               type="button"
               onClick={() => {
-                setPhotoKey('');
-                setPhotoSize(0);
+                patchDraft({ photoKey: '', photoSize: 0, file: null });
               }}
               className="p-1"
               style={{ color: 'var(--tma-text-muted)' }}
@@ -316,7 +339,7 @@ export function ChatsScreen({
           />
           <button
             type="button"
-            disabled={uploading}
+            disabled={uploading || sending}
             onClick={() => fileRef.current?.click()}
             className="w-10 h-10 rounded-2xl flex items-center justify-center shrink-0"
             style={{ backgroundColor: 'var(--tma-surface-2)', color: 'var(--tma-text-muted)' }}
@@ -328,7 +351,8 @@ export function ChatsScreen({
           <input
             type="text"
             value={text}
-            onChange={(e) => setText(e.target.value)}
+            disabled={sending}
+            onChange={(e) => patchDraft({ text: e.target.value })}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey) {
                 e.preventDefault();
